@@ -192,7 +192,7 @@
       if (!link[2]) return;
       const a = geo.theatres[link[0]];
       const b = geo.theatres[link[1]];
-      lanes += '<line class="sea-lane" x1="' + a.x + '" y1="' + a.y + '" x2="' + b.x + '" y2="' + b.y + '"/>';
+      lanes += '<line class="sea-lane" data-a="' + link[0] + '" data-b="' + link[1] + '" x1="' + a.x + '" y1="' + a.y + '" x2="' + b.x + '" y2="' + b.y + '"/>';
     });
     const oceans = geo.oceans.map(function (ocean) {
       return '<g class="ocean-label" data-pin data-x="' + ocean.x + '" data-y="' + ocean.y + '"><text text-anchor="middle">' + esc(ocean.name) + "</text></g>";
@@ -235,7 +235,8 @@
       names: raw.names !== false,
       lanes: raw.lanes !== false,
       grid: raw.grid !== false,
-      sites: raw.sites !== false
+      sites: raw.sites !== false,
+      camera: raw.camera !== false
     };
   }
 
@@ -366,6 +367,7 @@
       const forceText = !known || known.status === "unknown" ? "Strength unknown" : known.status === "estimated" ? "Estimated strength " + known.forces : known.status === "last-known" ? "Last known strength " + known.forces : "Strength " + known.forces;
       title.textContent = territory.name + ". " + (owner ? owner.name : "Unheld") + ". " + forceText + ".";
     });
+    paintLanes(svg, state);
     let markers = "";
     map.ids.forEach(function (id) {
       const territory = state.territories[id];
@@ -413,6 +415,61 @@
     syncMapZoom(svg, ui.map && ui.map.k ? ui.map.k : 1);
   }
 
+  function paintLanes(svg, state) {
+    const layer = svg.querySelector("#lanes");
+    if (!layer) return;
+    layer.querySelectorAll(".lane-note").forEach(function (node) { node.remove(); });
+    svg.querySelectorAll(".sea-lane").forEach(function (line) {
+      const a = line.getAttribute("data-a");
+      const b = line.getAttribute("data-b");
+      const id = a < b ? a + "|" + b : b + "|" + a;
+      const lane = (state.lanes || []).filter(function (item) { return item.id === id; })[0];
+      line.classList.toggle("disrupted", !!(lane && lane.status === "shut"));
+      line.classList.toggle("escorted", !!(lane && lane.status === "escorted"));
+      line.classList.toggle("reopened", !!(lane && lane.status === "open"));
+      let title = line.querySelector("title");
+      if (lane) {
+        if (!title) {
+          title = document.createElementNS("http://www.w3.org/2000/svg", "title");
+          line.appendChild(title);
+        }
+        const status = lane.status === "open" ? "Reopened" : lane.status === "escorted" ? "Escorted" : "Shut";
+        title.textContent = lane.name + ". " + status + ". " + lane.reason;
+      } else if (title) title.textContent = "Open sea lane.";
+      if (!lane || lane.status === "open") return;
+      const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      text.setAttribute("class", "lane-note");
+      text.setAttribute("x", String((Number(line.getAttribute("x1")) + Number(line.getAttribute("x2"))) / 2));
+      text.setAttribute("y", String((Number(line.getAttribute("y1")) + Number(line.getAttribute("y2"))) / 2));
+      text.setAttribute("text-anchor", "middle");
+      text.textContent = lane.status === "escorted" ? lane.name + " escorted" : lane.name + " shut";
+      layer.appendChild(text);
+    });
+  }
+
+  function tradeCard(state, ui) {
+    if (!state.lanes || !state.lanes.length) return "";
+    const actorId = actingId(state, ui);
+    const rows = state.lanes.map(function (lane) {
+      const a = state.territories[lane.a];
+      const b = state.territories[lane.b];
+      const status = lane.status === "open" ? "Reopened" : lane.status === "escorted" ? "Escorted by " + (state.countries[lane.escortId] ? state.countries[lane.escortId].name : "a navy") : "Shut";
+      const ends = (a ? a.name + " (" + (state.countries[a.ownerId] ? state.countries[a.ownerId].name : "unheld") + ")" : lane.a) + " — " +
+        (b ? b.name + " (" + (state.countries[b.ownerId] ? state.countries[b.ownerId].name : "unheld") + ")" : lane.b);
+      let buttons = "";
+      if (actorId) {
+        const escort = rules.legalAction(state, { type: "escort", countryId: actorId, laneId: lane.id });
+        const reopen = rules.legalAction(state, { type: "reopen", countryId: actorId, laneId: lane.id });
+        if (escort.ok) buttons += '<button type="button" class="btn" data-act="escort" data-lane="' + lane.id + '">Escort</button>';
+        if (reopen.ok) buttons += '<button type="button" class="btn" data-act="reopen" data-lane="' + lane.id + '">Reopen</button>';
+      }
+      return "<li><strong>" + esc(lane.name) + "</strong> · " + esc(status) + "<br>" + esc(ends) +
+        '<br><span class="faint">' + esc(lane.reason) + " Supply cannot cross while it is shut. Escort restores it for you and your allies. Reopen costs 2 influence and restores it for everyone. A land border is another route.</span>" +
+        (buttons ? '<div class="row-actions">' + buttons + "</div>" : "") + "</li>";
+    }).join("");
+    return card("Trade lanes", '<ul class="lane-list">' + rows + "</ul>");
+  }
+
   function displayBar(ui) {
     const display = displayOf(ui);
     function pieceButton(value, label) {
@@ -432,6 +489,7 @@
       toggleButton("lanes", "Sea lanes") +
       toggleButton("grid", "Grid") +
       toggleButton("sites", "Sites") +
+      toggleButton("camera", "Camera") +
       '<span class="display-label">Model</span>' +
       '<button type="button" class="btn" data-act="tilt" data-tilt="0.5">Side</button>' +
       '<button type="button" class="btn" data-act="tilt" data-tilt="1.05">Top</button>' +
@@ -1131,6 +1189,7 @@
       (state.mode === "timeline" ? modeCard(state) : "") +
       resolution(state, ui) +
       ordersCard(state, ui, actor) +
+      tradeCard(state, ui) +
       dispatchPanel(state) +
       "<details class=\"more-table\"><summary>Position, countries, and diplomacy</summary>" +
       turnOverviews(state, ui) +
@@ -1193,8 +1252,9 @@
     const seasonOptions = seasons.map(function (name, index) {
       return '<option value="' + index + '"' + (index === startSeason ? " selected" : "") + ">" + name + "</option>";
     }).join("");
-    return '<div class="setup"><header class="setup-bar"><div class="brand">' + mark() + "<div><h1>FAULTLINES</h1><p>A world at war, on the table.</p></div></div></header>" +
-      "<p class=\"lede\">Choose an era, a mode, and a seat. Five scenarios share the rules. Each has its own countries, factions, and opening politics.</p>" +
+    return '<div class="setup"><header class="setup-bar"><div class="brand">' + mark() + "<div><h1>FAULTLINES</h1><p>A world at war, on the table.</p></div></div>" +
+      '<div class="row-actions setup-start"><button class="btn primary" data-act="start">Begin campaign</button><button class="btn-quiet" data-act="rules">Rules</button></div></header>' +
+      "<p class=\"lede\">Choose an era, a mode, and a seat. Six scenarios share the rules. Each has its own countries, factions, and opening politics.</p>" +
       (ui.notice ? '<p class="notice">' + esc(ui.notice) + "</p>" : "") +
       (ui.resumeOk ? '<p><button class="btn primary" data-act="resume">Resume saved campaign</button></p>' : "") +
       (ui.resumeError ? '<p class="notice">' + esc(ui.resumeError) + "</p>" : "") +
@@ -1224,8 +1284,8 @@
             '<label class="field">Time for a human turn<select data-field="clock-seconds">' + (rules.CLOCK_CHOICES || rules.CLOCK_SECONDS.map(function (n) { return { seconds: n, label: String(n) }; })).map(function (choice) {
               return '<option value="' + choice.seconds + '"' + (Number(setupState.clockSeconds) === choice.seconds ? " selected" : "") + ">" + esc(choice.label) + "</option>";
             }).join("") + "</select></label>" +
-            '<label class="field">If time expires<select data-field="clock-rule"><option value="pass"' + (setupState.clockRule === "pass" ? " selected" : "") + '>Auto-pass</option><option value="queue"' + (setupState.clockRule === "queue" ? " selected" : "") + '>Execute staged orders</option><option value="ai"' + (setupState.clockRule === "ai" ? " selected" : "") + ">Hand the rest to AI</option></select></label>" +
-            '<p class="faint">From 30 seconds to a week. Two human seats can veto an expiry. The timed-out country then gives no orders, keeps automatic collection, and still rolls if attacked. This clock is not the timeline speed.</p>'
+            '<label class="field">If time expires<select data-field="clock-rule"><option value="ai"' + (setupState.clockRule === "ai" ? " selected" : "") + '>Hand the rest to AI</option><option value="pass"' + (setupState.clockRule === "pass" ? " selected" : "") + '>Auto-pass</option><option value="queue"' + (setupState.clockRule === "queue" ? " selected" : "") + ">Execute staged orders</option></select></label>" +
+            '<p class="faint">The default is Hand the rest to AI. If the local clock expires, that country\'s fallback doctrine finishes the remaining phases and orders. Defensive is the fallback unless you change it. The takeover and each order are logged under that country, and you have the seat again on its next turn. Auto-pass drops the turn with no further orders. Execute staged orders plays the queue, then passes. From 30 seconds to a week. Two human seats can veto an expiry. This timer runs in this browser only.</p>'
           : '<p class="faint">Timeline speed is chosen on the board after the campaign starts. It is not this clock.</p>') +
         '<div class="choice-grid two">' +
         choice("presentation", "board", "Strategy board", "Felt, brass, and counters. The default table.", setupState.presentation !== "anime") +
@@ -1253,7 +1313,7 @@
       "<h3>Diplomacy</h3><p>Persuasion = 2 + relation + one D6 + 1 if your profile is diplomatic. Resistance = loyalty + one D6 + a strength advantage up to 3. Leaving a war alliance adds 2 resistance. Higher persuasion changes allegiance and rebuilds that country's relations. A tie refuses. The influence is spent either way.</p>" +
       "<h3>Modes</h3><p>Turn mode walks the country order. Timeline mode lets each AI country take one action per tick, then advances the season. Four seasons make a year. The speeds 1×, 2×, 4×, and 8× change only the wait between ticks. The play clock is a separate countdown. You can always pause a timeline.</p>" +
       "<p>Before the campaign starts, choose the season and year. The choice has to sit inside the era. A summer opening in timeline mode does not pay that year's spring income again. The play clock, from 30 seconds to a week, is separate. Two human seats can veto an expiry: that country then gives no orders, and a defence die is still rolled if it is attacked.</p>" +
-      "<h3>Eras</h3><p>1914, 1939, the Cold War from 1947, the fictional 2020 Strait Crisis, and 2045 are separate scenarios. The 2020 war and its alignments are alternate history, not a record of a real 2020 war. Starting the next era does not pretend the armies carried over. It keeps the chronicle, seat, mode, presentation, and AI settings.</p>" +
+      "<h3>Eras</h3><p>1914, 1939, the Cold War from 1947, the Open Decade from 2000, the fictional 2020 Long Shutdown, and 2045 are separate scenarios. The year 2000 uses real countries where the seat is a real state, and labels the other seats as map groupings. The 2020 shutdown, its closed lanes, and its alignments are alternate history, not a record of a real 2020 war or shutdown. It is not the 2045 war. Starting the next era does not pretend the armies carried over. It keeps the chronicle, seat, mode, presentation, and AI settings.</p>" +
       "<h3>Victory</h3><p>Taking a capital conquers that country. Its other theatres transfer. Two checks then run. If more than one faction is marked at war and only one of them still has a country in the field, that alliance wins. A faction that controls 12 of the 16 theatres also wins, whether the theatres were captured or changed allegiance.</p><p>1914: Entente and the Central Powers start at war. 1939: Europe, the United States, the Axis, and the Comintern start at war. 2020, a fictional alternate history: the Northern Compact and the Meridian Compact start at war. 2045: the Atlantic Accord and the Meridian Pact start at war. 1947: nobody starts at war, so the alliance-elimination check does not apply. A Cold War campaign is decided by holding 12 theatres, usually through allegiance. Opening hostilities is a choice in that era, not the opening state.</p>" +
       "<h3>AI</h3><p>Each country has a profile: defensive, expansionist, industrial, diplomatic, or opportunistic. A human seat also has a fallback doctrine: Defensive, Balanced, Diplomatic, or Expansionist. Defensive is the default. It protects the capital and supplied territory, avoids new wars, and spends unspent industry on defence. If the local timer hands the turn to AI, that doctrine plays the rest of the turn and each order is logged as timeout takeover. A banner names the country, the doctrine, and that the timer is local to this browser. You have the seat again on the next turn. In a war era, an owned transport sails to a friendly coast that already has land, and that land can embark on the next combat move.</p>" +
       '<button class="btn" data-act="close-modal">Close</button></div>';

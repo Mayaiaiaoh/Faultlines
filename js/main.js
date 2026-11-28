@@ -13,6 +13,7 @@
   let clockHandle = null;
   let timelineHandle = null;
   let aiHandle = null;
+  let cameraFrame = 0;
 
   const ui = {
     screen: "setup",
@@ -30,7 +31,7 @@
       risk: 40,
       clockEnabled: true,
       clockSeconds: 60,
-      clockRule: "pass",
+      clockRule: "ai",
       allowSpectators: true,
       allowStrategists: true,
       countryControl: {},
@@ -49,7 +50,9 @@
     resumeError: "",
     map: { x: 0, y: 0, k: 1 },
     suppressMapClick: false,
-    display: { pieces: "single", names: true, lanes: true, grid: true, sites: true, tilt: 0.58 },
+    display: { pieces: "single", names: true, lanes: true, grid: true, sites: true, camera: true, tilt: 0.58 },
+    cameraHeld: false,
+    frameOnDraw: null,
     casualtyPick: {},
     casualtyToken: "",
   };
@@ -164,6 +167,8 @@
     }
     const wx = (vx - ui.map.x) / ui.map.k;
     const wy = (vy - ui.map.y) / ui.map.k;
+    stopCamera();
+    ui.cameraHeld = true;
     ui.map.k = next;
     ui.map.x = vx - wx * next;
     ui.map.y = vy - wy * next;
@@ -190,6 +195,7 @@
     frame.addEventListener("pointerdown", function (event) {
       if (event.button !== 0) return;
       if (event.target.closest(".zoom-bar")) return;
+      stopCamera();
       pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       frame.setPointerCapture(event.pointerId);
       if (pointers.size >= 2) {
@@ -215,6 +221,8 @@
       const svg = mapSvgEl();
       if (!svg) return;
       if (pointers.size >= 2 && pinch) {
+        stopCamera();
+        ui.cameraHeld = true;
         const pts = Array.from(pointers.values());
         const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1;
         const mid = viewPoint(svg, (pts[0].x + pts[1].x) / 2, (pts[0].y + pts[1].y) / 2);
@@ -231,6 +239,8 @@
       const dy = event.clientY - drag.y;
       if (Math.hypot(dx, dy) > 5) {
         drag.moved = true;
+        stopCamera();
+        ui.cameraHeld = true;
         frame.classList.add("dragging");
       }
       const rect = svg.getBoundingClientRect();
@@ -254,71 +264,117 @@
     frame.addEventListener("pointercancel", endPointer);
   }
 
-  function focusToken() {
-    if (!state) return "";
-    const battle = state.engagement ? state.engagement.fromId + ">" + state.engagement.toId + ":" + state.engagement.round : "";
-    return state.activeCountryId + "|" + state.round + "|" + (ui.selectedId || "") + "|" + battle;
+  function motionReduced() {
+    if (ui.display && ui.display.camera === false) return true;
+    try {
+      return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    } catch (error) {
+      return false;
+    }
   }
 
-  function interestIds() {
-    const ids = [];
-    const seen = {};
-    function add(id) {
-      if (!id || seen[id] || !state.territories[id]) return;
-      seen[id] = true;
-      ids.push(id);
-    }
-    if (state.activeCountryId) {
-      window.FLMap.ids.forEach(function (id) {
-        if (state.territories[id].ownerId === state.activeCountryId) add(id);
-      });
-    }
-    add(ui.selectedId);
-    if (ui.selectedId && window.FLRules.destinations && state.territories[ui.selectedId].ownerId === state.activeCountryId) {
-      window.FLRules.destinations(state, ui.selectedId).legal.forEach(function (option) { add(option.toId); });
-    }
-    if (state.engagement) {
-      add(state.engagement.fromId);
-      add(state.engagement.toId);
-    }
-    return ids;
+  function stopCamera() {
+    if (cameraFrame) cancelAnimationFrame(cameraFrame);
+    cameraFrame = 0;
   }
 
-  function frameInterest() {
+  function easeInOut(t) {
+    return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+  }
+
+  function frameTarget(ids) {
     const view = window.FLGeo && window.FLGeo.view;
-    if (!view || !state) return;
-    const ids = interestIds();
-    if (!ids.length) return;
+    if (!view || !ids.length) return null;
     let minX = Infinity;
     let minY = Infinity;
     let maxX = -Infinity;
     let maxY = -Infinity;
     ids.forEach(function (id) {
       const at = window.FLMap.point(id, "land") || window.FLGeo.theatres[id];
+      if (!at) return;
       minX = Math.min(minX, at.x);
       maxX = Math.max(maxX, at.x);
       minY = Math.min(minY, at.y);
       maxY = Math.max(maxY, at.y);
     });
-    const padX = Math.max(220, (maxX - minX) * 0.28);
-    const padY = Math.max(160, (maxY - minY) * 0.28);
-    const bw = Math.max(320, maxX - minX + padX * 2);
-    const bh = Math.max(220, maxY - minY + padY * 2);
+    if (!isFinite(minX)) return null;
+    const padX = Math.max(280, (maxX - minX) * 0.35);
+    const padY = Math.max(200, (maxY - minY) * 0.35);
+    const bw = Math.max(420, maxX - minX + padX * 2);
+    const bh = Math.max(280, maxY - minY + padY * 2);
     let k = Math.min(view.w / bw, view.h / bh);
-    k = Math.max(1.2, Math.min(2.7, k));
+    k = Math.max(1.15, Math.min(ids.length === 1 ? 2.35 : 2.05, k));
     const cx = (minX + maxX) / 2;
     const cy = (minY + maxY) / 2;
-    ui.map.k = k;
-    ui.map.x = (view.x + view.w / 2) - cx * k;
-    ui.map.y = (view.y + view.h / 2) - cy * k;
-    ui.focusToken = focusToken();
-    applyMapView();
+    return {
+      k: k,
+      x: (view.x + view.w / 2) - cx * k,
+      y: (view.y + view.h / 2) - cy * k
+    };
   }
 
-  function maybeFrame() {
-    if (!state || ui.screen !== "game") return;
-    if (ui.focusToken === focusToken()) return;
-    frameInterest();
+  function animateCamera(target) {
+    if (!target) return;
+    stopCamera();
+    const from = { x: ui.map.x, y: ui.map.y, k: ui.map.k };
+    ui.map.x = target.x;
+    ui.map.y = target.y;
+    ui.map.k = target.k;
+    clampMap();
+    const next = { x: ui.map.x, y: ui.map.y, k: ui.map.k };
+    const far = Math.abs(next.k - from.k) > 0.03 || Math.abs(next.x - from.x) > 12 || Math.abs(next.y - from.y) > 12;
+    if (!far || motionReduced()) {
+      applyMapView();
+      return;
+    }
+    ui.map.x = from.x;
+    ui.map.y = from.y;
+    ui.map.k = from.k;
+    const started = performance.now();
+    const duration = 520;
+    function tick(now) {
+      const t = Math.min(1, (now - started) / duration);
+      const e = easeInOut(t);
+      ui.map.x = from.x + (next.x - from.x) * e;
+      ui.map.y = from.y + (next.y - from.y) * e;
+      ui.map.k = from.k + (next.k - from.k) * e;
+      applyMapView();
+      cameraFrame = t < 1 ? requestAnimationFrame(tick) : 0;
+    }
+    cameraFrame = requestAnimationFrame(tick);
+  }
+
+  function frameIds(ids) {
+    const unique = [];
+    const seen = {};
+    (ids || []).forEach(function (id) {
+      if (!id || seen[id]) return;
+      seen[id] = true;
+      unique.push(id);
+    });
+    animateCamera(frameTarget(unique));
+  }
+
+  function frameTurn() {
+    if (!state) return;
+    const ids = [];
+    const country = state.countries[state.activeCountryId];
+    if (country) {
+      window.FLMap.ids.forEach(function (id) {
+        if (state.territories[id].ownerId === country.id) ids.push(id);
+      });
+    }
+    if (!ids.length && ui.selectedId) ids.push(ui.selectedId);
+    frameIds(ids);
+  }
+
+  function followOrder(action) {
+    if (!action || ui.cameraHeld) return;
+    if (action.type === "move" || action.type === "attack") frameIds([action.fromId, action.toId]);
+    if ((action.type === "escort" || action.type === "reopen") && state && state.lanes) {
+      const lane = state.lanes.filter(function (item) { return item.id === action.laneId; })[0];
+      if (lane) frameIds([lane.a, lane.b]);
+    }
   }
 
   function draw() {
@@ -354,8 +410,13 @@
         else slot.innerHTML = renderApi.mapSvg(state);
         renderApi.paintMap(slot.querySelector("#world-map"), state, ui);
         bindMap(slot.parentNode);
-        maybeFrame();
         applyMapView();
+        if (ui.frameOnDraw) {
+          const intent = ui.frameOnDraw;
+          ui.frameOnDraw = null;
+          if (intent === "turn") frameTurn();
+          else frameIds([intent]);
+        }
       }
     } catch (error) {
       app.textContent = "The table failed to draw. " + (error && error.message ? error.message : "Unknown error.");
@@ -394,7 +455,9 @@
     ui.selectedId = player ? player.capital : state.countries[state.order[0]].capital;
     ui.commandId = player ? player.id : null;
     ui.amount = 1;
+    ui.cameraHeld = false;
     ui.map = { x: 0, y: 0, k: 1 };
+    ui.frameOnDraw = ui.selectedId;
     const actor = renderApi.actingId(state, ui);
     if (actor) {
       ui.diploFaction = state.countries[actor].factionId;
@@ -439,16 +502,22 @@
 
   function issue(action) {
     const battle = action.type === "casualties" || action.type === "continueBattle" || action.type === "retreat" || action.type === "autoResolve";
+    let followed = null;
     if (ui.stage && state.mode === "turn" && !battle) {
       const staged = rules.stageAction(state, action);
       ui.notice = staged.ok ? "Staged. It resolves when you end the turn or the clock executes the queue." : staged.reason;
+      if (staged.ok) followed = action;
     } else {
       const result = rules.applyAction(state, action, rng);
       ui.notice = result.ok ? "" : result.reason;
-      if (result.ok) ui.hideSeq = 0;
+      if (result.ok) {
+        ui.hideSeq = 0;
+        followed = action;
+      }
     }
     autosave();
     draw();
+    if (followed) followOrder(followed);
   }
 
   function pumpAi() {
@@ -471,6 +540,7 @@
       if (!current || current.control !== "ai") return;
       const profile = ai.consult(state, current.id, rng);
       const action = ai.chooseAction(state, current.id, profile);
+      let followed = null;
       if (!action || action.type === "endTurn") {
         if (action && action.blurb) rules.pushLog(state, { kind: "ai", text: action.blurb });
         rules.advanceTurn(state);
@@ -479,11 +549,12 @@
         if (!result.ok) {
           rules.pushLog(state, { kind: "ai", text: current.name + " stands down. " + result.reason });
           rules.advanceTurn(state);
-        }
+        } else followed = action;
       }
       ui.hideSeq = 0;
       autosave();
       draw();
+      if (followed) followOrder(followed);
       pumpAi();
     }, reduced ? 0 : 380);
   }
@@ -577,6 +648,8 @@
         const picked = state.territories[ui.selectedId];
         if (picked) ui.amount = Math.max(1, picked.forces || 1);
         ui.notice = "";
+        ui.cameraHeld = false;
+        ui.frameOnDraw = ui.selectedId;
         draw();
       }
       return;
@@ -763,7 +836,7 @@
       saveDisplay();
     } else if (act === "display-toggle") {
       const key = node.dataset.key;
-      if (key === "names" || key === "lanes" || key === "grid" || key === "sites") {
+      if (key === "names" || key === "lanes" || key === "grid" || key === "sites" || key === "camera") {
         ui.display[key] = !ui.display[key];
         saveDisplay();
       }
@@ -774,16 +847,20 @@
       zoomAt(1 / 1.4);
       return;
     } else if (act === "zoom-fit") {
-      ui.map = { x: 0, y: 0, k: 1 };
-      ui.focusToken = focusToken();
-      applyMapView();
+      ui.cameraHeld = false;
+      animateCamera({ x: 0, y: 0, k: 1 });
       return;
     } else if (act === "focus") {
-      frameInterest();
+      ui.cameraHeld = false;
+      frameTurn();
       return;
     } else if (act === "clear-queue" && state) state.orderQueue = [];
     else if (act === "unstage" && state) state.orderQueue.splice(Number(node.dataset.index), 1);
-    else if (["reinforce", "fortify", "move", "attack", "propose", "open-war", "port", "base", "explore"].indexOf(act) !== -1 && state) {
+    else if ((act === "escort" || act === "reopen") && state) {
+      const actorId = renderApi.actingId(state, ui);
+      issue({ type: act, countryId: actorId, laneId: node.dataset.lane });
+      return;
+    } else if (["reinforce", "fortify", "move", "attack", "propose", "open-war", "port", "base", "explore"].indexOf(act) !== -1 && state) {
       const actorId = renderApi.actingId(state, ui);
       const actor = actorId && state.countries[actorId];
       const territory = state.territories[ui.selectedId];
@@ -925,9 +1002,10 @@
       ui.display.lanes = raw.lanes !== false;
       ui.display.grid = raw.grid !== false;
       ui.display.sites = raw.sites !== false;
+      ui.display.camera = raw.camera !== false;
       if (raw.tilt === 0.5 || raw.tilt === 0.58 || raw.tilt === 1.05) ui.display.tilt = raw.tilt;
     } catch (error) {
-      ui.display = { pieces: "single", names: true, lanes: true, grid: true, sites: true, tilt: 0.58 };
+      ui.display = { pieces: "single", names: true, lanes: true, grid: true, sites: true, camera: true, tilt: 0.58 };
     }
   }
 

@@ -53,7 +53,8 @@ Two checks run after every resolved order. They use the faction flags of the era
 | 1914 Powder Keg | Entente, Central Powers | Conquer the other war alliance, or hold 12 theatres. Non-aligned countries are not a war alliance. |
 | 1939 Fracture | Europe, United States, Axis, Comintern | Same two checks. Four alliances start at war, so removing one does not end the campaign while another enemy alliance remains. |
 | 1947 Cold War | None | Nobody starts at war, so the last-alliance check does not apply. The campaign is decided by holding 12 theatres. Allegiance is the ordinary way to get there. Opening hostilities is a choice, not the opening state. |
-| 2020 Strait Crisis | Northern Compact, Meridian Compact | Same two checks. The war and the alignments are fictional alternate history, not a record of a real war in 2020. |
+| 2000 Open Decade | None | Nobody starts at war. The campaign is decided by holding 12 theatres. Real countries are named as such. Composite seats are map groupings, not historical unions. |
+| 2020 Long Shutdown | None | Nobody starts at war. The campaign is decided by holding 12 theatres. Shut sea lanes block supply and withhold 1 industry from each supplied end until escorted or reopened. The shutdown and the alignments are fictional alternate history. |
 | 2045 Lattice War | Atlantic Accord, Meridian Pact | Same two checks. |
 
 A quick victory is possible when one side already has a real advantage. One exchange does not, by itself, award the 12 theatres.
@@ -109,7 +110,7 @@ The local play clock, if the host enables it, is a deadline on each human turn. 
 
 - auto-pass, and staged orders are dropped
 - execute staged orders, then pass
-- hand the rest of the turn to AI, using that country's fallback doctrine (Defensive, Balanced, Diplomatic, or Expansionist; Defensive is the default)
+- hand the rest of the turn to AI, using that country's fallback doctrine (Defensive, Balanced, Diplomatic, or Expansionist; Defensive is the default). This is the default for a new campaign. Auto-pass and execute staged orders stay available. A saved campaign keeps the rule it was given.
 
 The timer is local to this browser. It is not an online server clock and it is not a multiplayer room. A timeout takeover logs each order as timeout takeover. A banner names the country, the fallback doctrine, and why the seat changed. The seat returns on that country's next turn, and the banner says so.
 
@@ -134,10 +135,13 @@ Dormant countries do not earn, spend, or act. Turning AI off at setup makes the 
 | 1914 | The Powder Keg | Entente, Central Powers | 1914–1918 |
 | 1939 | The Fracture | Europe, United States, Axis, Comintern | 1939–1945 |
 | 1947 | The Cold War | None. Blocs are not at war | 1947–1962 |
-| 2020 | The Strait Crisis | Northern Compact, Meridian Compact. Fictional alternate history | 2020–2026 |
+| 2000 | The Open Decade | None. Treaty partners, the Russian Federation, China, and independent seats | 2000–2008 |
+| 2020 | The Long Shutdown | None at the start. Fictional alternate history about closed shipping lanes, not a record of a real war or shutdown, and not the 2045 war | 2020–2026 |
 | 2045 | The Lattice War | Atlantic Accord, Meridian Pact | 2045–2052 |
 
 Reaching the horizon shows a notice. It does not swap the scenario.
+
+In the 2020 shutdown, five named sea lanes start shut. A shut lane is drawn on the map and listed under Trade lanes, with the theatres and countries at each end. Supply cannot cross that lane. Each supplied theatre on the lane loses 1 industry, and the income line names the lane. A land border is still a route. Escort, with a submarine, destroyer, carrier, or battleship at your end, restores supply and that trade point for you and your allies. Reopen spends 2 influence and restores the lane for everyone, unless the other end is hostile. The turn log records the closure, the escort, and the reopening. Other eras do not use these lanes.
 
 **Start next era** resets ownership, forces, defence, factions, relations, industry, influence, the winner, and the year to the new scenario. It keeps the campaign id, chronicle, seat choice, presentation, mode, play-clock settings, and AI risk. Country ids are mapped: Austria-Hungary's seat passes to Germany, the Ottoman seat to Britain, Russia to the Soviet Union, and the 1939 powers into the 2045 compacts. If two seats would inherit the same country, the player seat keeps it. If your faction held strictly the most territories, the heir begins with 1 extra influence.
 

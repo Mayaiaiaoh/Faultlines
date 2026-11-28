@@ -395,7 +395,7 @@ assert(restored.state.territories.germany.forces === units.strengthOf(restored.s
 const hidden = rules.assessVisibility(playerState(), "britain", "germany");
 assert(hidden.territories.every(function (item) { return item.units == null && item.status === "unknown"; }), "an inspection does not reveal a hidden stack");
 
-["1914", "1939", "1947", "2020", "2045"].forEach(function (eraId) {
+["1914", "1939", "1947", "2000", "2020", "2045"].forEach(function (eraId) {
   const problems = rules.validateEra(scenarios.ERAS[eraId]);
   assert(!problems.length, (problems[0] || eraId));
   const started = rules.startCampaign({ eraId: eraId, mode: "turn", role: "spectator", aiEnabled: false });
@@ -494,10 +494,14 @@ assert(map.neighbours.germany.indexOf("middle-east") === -1, "the Middle East is
 
 const cold = scenarios.ERAS["1947"];
 assert(cold && cold.startYear === 1947 && cold.factions.every(function (faction) { return !faction.war; }), "the Cold War starts in 1947 with no bloc already at war");
-assert(scenarios.ERAS["1939"].next === "1947" && cold.next === "2020" && scenarios.ERAS["2020"].next === "2045", "the era chain runs 1939, 1947, 2020, 2045");
+assert(scenarios.ERAS["1939"].next === "1947" && cold.next === "2000" && scenarios.ERAS["2000"].next === "2020" && scenarios.ERAS["2020"].next === "2045", "the era chain runs 1939, 1947, 2000, 2020, 2045");
+const year2000 = scenarios.ERAS["2000"];
+assert(year2000 && year2000.factions.every(function (faction) { return !faction.war; }), "2000 starts with no faction at war");
+assert(/fictional alternate history/i.test(year2000.political) && /map grouping/i.test(year2000.political), "2000 labels invented events and composite seats");
 const modern = scenarios.ERAS["2020"];
-assert(/fictional alternate history/i.test(modern.political) && /not a record of any real war in 2020/i.test(modern.political), "2020 is labelled fictional alternate history");
-assert(modern.factions.filter(function (faction) { return faction.war; }).length === 2, "the fictional 2020 crisis has two hostile compacts");
+assert(/fictional alternate history/i.test(modern.political) && /not a record of any real war in 2020/i.test(modern.political) && /shutdown/i.test(modern.political), "2020 is a fictional shutdown, not a recorded war");
+assert(modern.factions.every(function (faction) { return !faction.war; }), "the 2020 shutdown does not start as a war");
+assert(modern.disruptions && modern.disruptions.length >= 4, "2020 names disrupted sea lanes");
 
 const twice = playerState();
 twice.phase = "noncombat";
@@ -613,6 +617,42 @@ peace.phase = "combatMove";
 peace.activeCountryId = "usa";
 const quiet = ai.chooseAction(peace, "usa", "expansionist");
 assert(!quiet || quiet.type !== "openHostilities", "Cold War expansionists do not open a war just to use a transport");
+
+const freshClock = rules.startCampaign({ eraId: "1914", mode: "turn", role: "spectator", aiEnabled: false, clockEnabled: true });
+assert(freshClock.settings.clockRule === "ai", "a new campaign hands a timeout to AI");
+const keptPass = rules.startCampaign({ eraId: "1914", mode: "turn", role: "spectator", aiEnabled: false, clockEnabled: true, clockRule: "pass" });
+assert(keptPass.settings.clockRule === "pass", "an explicit auto-pass is kept");
+const keptQueue = rules.startCampaign({ eraId: "1914", mode: "turn", role: "spectator", aiEnabled: false, clockEnabled: true, clockRule: "queue" });
+assert(keptQueue.settings.clockRule === "queue", "execute staged orders stays available");
+const savedPass = rules.loadFromString(rules.serialize(keptPass));
+assert(savedPass.ok && savedPass.state.settings.clockRule === "pass", "an older auto-pass save keeps auto-pass");
+
+const crisis = rules.startCampaign({
+  eraId: "2020",
+  mode: "turn",
+  role: "player",
+  playerCountryId: "britain",
+  aiEnabled: false,
+  clockEnabled: false
+});
+assert(crisis.lanes && crisis.lanes.length === 5, "2020 shuts five shipping lanes");
+assert(crisis.log.some(function (line) { return /North Atlantic lane is shut/.test(line.text) && /United Kingdom/.test(line.text); }), "the shutdown log names the lane and who it affects");
+assert(rules.productionOf(crisis, "britain") === 2, "a shut lane withholds 1 industry from the British Isles, got " + rules.productionOf(crisis, "britain"));
+assert(crisis.log.some(function (line) { return /Shut lanes cut trade/.test(line.text) && /British Isles/.test(line.text); }), "income names the withheld trade");
+crisis.territories.oceania.ownerId = "britain";
+rules.syncUnits(crisis);
+assert(!rules.inSupply(crisis, "oceania"), "the Cape route cuts Oceania off from the British Isles");
+const escorted = rules.applyAction(crisis, { type: "escort", countryId: "britain", laneId: "british-isles|oceania" }, null, { fromAi: true });
+assert(escorted.ok, escorted.reason || "escort");
+assert(rules.inSupply(crisis, "oceania"), "an escort restores supply across the shut lane");
+assert(crisis.log.some(function (line) { return /escorts the Cape route/.test(line.text); }), "the escort is logged");
+const beforeReopen = rules.productionOf(crisis, "britain");
+const reopened = rules.applyAction(crisis, { type: "reopen", countryId: "britain", laneId: "british-isles|north-america" }, null, { fromAi: true });
+assert(reopened.ok, reopened.reason || "reopen");
+assert(rules.productionOf(crisis, "britain") > beforeReopen, "reopening restores the withheld trade point");
+assert(crisis.log.some(function (line) { return /reopens the North Atlantic lane/.test(line.text); }), "the reopening is logged");
+const openedYear = rules.startCampaign({ eraId: "2000", mode: "turn", role: "spectator", aiEnabled: false, clockEnabled: false });
+assert(openedYear.eraId === "2000" && !openedYear.lanes.length, "2000 starts with its own seats and open sea lanes");
 
 if (failures.length) {
   console.error(failures.join("\n"));

@@ -29,7 +29,7 @@
     "  float z2 = p.y * st + z1 * ct;",
     "  gl_Position = vec4(uNdc + vec2(x1, y2) * uScale, -z2 * 0.05, 1.0);",
     "  float ny = aNrm.y * ct - aNrm.z * st;",
-    "  vLight = clamp(0.38 + 0.62 * ny, 0.25, 1.0);",
+    "  vLight = clamp(0.18 + 0.95 * ny, 0.08, 1.0);",
     "  vTint = aTint;",
     "}"
   ].join("\n");
@@ -46,7 +46,7 @@
     "  vec3 base = vec3(0.45, 0.38, 0.3);",
     "  vec3 stripe = mix(vec3(1.0, 0.97, 0.9), uFaction, 0.72);",
     "  vec3 color = vTint > 1.5 ? base : (vTint > 0.5 ? stripe : hull);",
-    "  color = color * (0.8 + 0.2 * vLight) + vec3(uSelect * 0.18);",
+    "  color = color * (0.55 + 0.62 * vLight) + vec3(uSelect * 0.18);",
     "  gl_FragColor = vec4(color, uAlpha);",
     "}"
   ].join("\n");
@@ -214,9 +214,9 @@
     const step = screenOf(svg, 100, 0);
     if (!origin || !step) return;
     const pixelsPerUnit = Math.abs(step.x - origin.x) / 100;
-    const modelPx = Math.max(18, Math.min(46, pixelsPerUnit * 64));
+    const modelPx = Math.max(14, Math.min(86, pixelsPerUnit * 92));
     const scale = (modelPx / Math.max(width, 1)) * 2;
-    const spread = 26;
+    const spread = 32;
     const selected = ui && ui.selectedId;
     const highlight = ui && ui.highlightType;
     const tags = [];
@@ -250,7 +250,7 @@
         });
         if (group.count > group.shown && (report.status === "confirmed" || report.status === "shared" || report.status === "estimated" || report.status === "last-known")) {
           const point = screenOf(svg, anchor.x, anchor.y);
-          if (point) tags.push({ x: point.x, y: point.y - modelPx * 0.8, text: group.estimated ? String(group.count) : "×" + group.count });
+          if (point) tags.push({ x: point.x, y: point.y - modelPx * 1.05, text: group.estimated ? String(group.count) : "×" + group.count });
         }
       });
     });

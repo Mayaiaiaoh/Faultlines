@@ -137,6 +137,64 @@
     });
   }
 
+  function laneKey(a, b) {
+    return a < b ? a + "|" + b : b + "|" + a;
+  }
+
+  function buildLanes(era) {
+    return (era && era.disruptions ? era.disruptions : []).map(function (row) {
+      return {
+        id: laneKey(row.a, row.b),
+        a: row.a,
+        b: row.b,
+        name: row.name,
+        reason: row.reason,
+        status: "shut",
+        escortId: null
+      };
+    });
+  }
+
+  function laneById(state, id) {
+    if (!state.lanes) return null;
+    for (let i = 0; i < state.lanes.length; i += 1) {
+      if (state.lanes[i].id === id) return state.lanes[i];
+    }
+    return null;
+  }
+
+  function findLane(state, a, b) {
+    return laneById(state, laneKey(a, b));
+  }
+
+  function escortCovers(state, lane, countryId) {
+    if (!lane || lane.status !== "escorted" || !lane.escortId) return false;
+    if (lane.escortId === countryId) return true;
+    const escort = state.countries[lane.escortId];
+    const country = state.countries[countryId];
+    return !!(escort && country && escort.factionId === country.factionId);
+  }
+
+  function seaLaneClosed(state, a, b, countryId) {
+    if (!map.isSea(a, b)) return false;
+    const lane = findLane(state, a, b);
+    if (!lane || lane.status === "open") return false;
+    if (escortCovers(state, lane, countryId)) return false;
+    return true;
+  }
+
+  function tradeHits(state, territoryId) {
+    if (!state.lanes) return [];
+    const territory = state.territories[territoryId];
+    if (!territory) return [];
+    return state.lanes.filter(function (lane) {
+      if (lane.a !== territoryId && lane.b !== territoryId) return false;
+      if (lane.status === "open") return false;
+      if (escortCovers(state, lane, territory.ownerId)) return false;
+      return true;
+    });
+  }
+
   function inSupply(state, territoryId) {
     const territory = state.territories[territoryId];
     if (!territory) return false;
@@ -153,7 +211,9 @@
       if (id === territoryId) return true;
       neighboursOf(id).forEach(function (nextId) {
         const next = state.territories[nextId];
-        if (next && next.ownerId === country.id && !seen[nextId]) queue.push(nextId);
+        if (!next || next.ownerId !== country.id || seen[nextId]) return;
+        if (seaLaneClosed(state, id, nextId, country.id)) return;
+        queue.push(nextId);
       });
     }
     return false;
@@ -209,7 +269,9 @@
 
   function productionOf(state, countryId) {
     const base = ownedTerritories(state, countryId).reduce(function (sum, territory) {
-      return sum + (inSupply(state, territory.id) ? territory.production : 0);
+      if (!inSupply(state, territory.id)) return sum;
+      const cut = tradeHits(state, territory.id).length ? 1 : 0;
+      return sum + Math.max(0, territory.production - cut);
     }, 0);
     return base + portIncome(state, countryId) + claimIndustry(state, countryId);
   }
@@ -293,10 +355,10 @@
   function phaseAllows(phase, type) {
     if (type === "casualties" || type === "continueBattle" || type === "retreat" || type === "autoResolve") return true;
     if (phase === "simulation") return type !== "advancePhase" && type !== "place";
-    if (phase === "purchase") return type === "reinforce" || type === "fortify" || type === "port" || type === "base" || type === "allegiance" || type === "openHostilities";
+    if (phase === "purchase") return type === "reinforce" || type === "fortify" || type === "port" || type === "base" || type === "allegiance" || type === "openHostilities" || type === "escort" || type === "reopen";
     if (phase === "combatMove") return type === "attack";
     if (phase === "combat") return false;
-    if (phase === "noncombat") return type === "move" || type === "explore";
+    if (phase === "noncombat") return type === "move" || type === "explore" || type === "escort";
     if (phase === "mobilize") return type === "place";
     return false;
   }
@@ -313,11 +375,18 @@
     if (!country || country.eliminated) return;
     const income = productionOf(state, id);
     const claims = claimInfluence(state, id);
+    const trade = [];
+    ownedTerritories(state, id).forEach(function (territory) {
+      if (!inSupply(state, territory.id)) return;
+      const hits = tradeHits(state, territory.id);
+      if (!hits.length) return;
+      trade.push(territory.name + " loses 1 (" + hits.map(function (lane) { return lane.name; }).join(", ") + ")");
+    });
     country.industry = Math.min(12, country.industry + income);
     country.influence = Math.min(6, country.influence + 1 + claims);
     pushLog(state, {
       kind: "system",
-      text: country.name + " " + (verb || "collects") + " " + income + " industry from supplied territories" + (claims ? ". Strategic holdings add " + claims + " influence" : "") + ". Influence is " + country.influence + "."
+      text: country.name + " " + (verb || "collects") + " " + income + " industry from supplied territories" + (claims ? ". Strategic holdings add " + claims + " influence" : "") + (trade.length ? ". Shut lanes cut trade: " + trade.join("; ") : "") + ". Influence is " + country.influence + "."
     });
   }
 
@@ -665,7 +734,7 @@
         risk: clamp(setup.risk == null ? 40 : setup.risk, 0, 100),
         clockEnabled: !!setup.clockEnabled,
         clockSeconds: CLOCK_SECONDS.indexOf(setup.clockSeconds) === -1 ? 60 : setup.clockSeconds,
-        clockRule: setup.clockRule === "queue" || setup.clockRule === "ai" ? setup.clockRule : "pass",
+        clockRule: setup.clockRule === "pass" || setup.clockRule === "queue" || setup.clockRule === "ai" ? setup.clockRule : "ai",
         allowSpectators: setup.allowSpectators !== false,
         allowStrategists: setup.allowStrategists !== false
       },
@@ -736,6 +805,19 @@
       text: era.name + " opens in " + state.seasons[state.season] + " " + state.year + ". " + era.political
     });
     if (state.legacyNote) pushLog(state, { kind: "system", text: state.legacyNote });
+    state.lanes = buildLanes(era);
+    state.lanes.forEach(function (lane) {
+      const a = state.territories[lane.a];
+      const b = state.territories[lane.b];
+      const who = [a, b].filter(Boolean).map(function (territory) {
+        const owner = state.countries[territory.ownerId];
+        return territory.name + " (" + (owner ? owner.name : "unheld") + ")";
+      }).join(" and ");
+      pushLog(state, {
+        kind: "system",
+        text: lane.name + " is shut. " + lane.reason + " Affected: " + who + ". Supply cannot cross it until it is escorted or reopened. Land borders still connect. A shut lane also withholds 1 industry from each supplied end."
+      });
+    });
 
     if (state.mode === "timeline") {
       state.turnIndex = 0;
@@ -923,6 +1005,34 @@
         if (sameFaction(state, actor.id, holder.id)) return { ok: false, reason: holder.name + " shares your allegiance and holds " + site.name + "." };
         if (!hostile(state, actor.id, holder.id)) return { ok: false, reason: "Not hostile to " + holder.name + ". Open hostilities before seizing " + site.name + "." };
       }
+      return { ok: true };
+    }
+    if (action.type === "escort" || action.type === "reopen") {
+      const lane = laneById(state, action.laneId);
+      if (!lane) return { ok: false, reason: "That shipping lane is not on this map." };
+      if (lane.status === "open") return { ok: false, reason: lane.name + " is already open." };
+      const endA = state.territories[lane.a];
+      const endB = state.territories[lane.b];
+      const ownsA = !!(endA && endA.ownerId === actor.id);
+      const ownsB = !!(endB && endB.ownerId === actor.id);
+      if (!ownsA && !ownsB) return { ok: false, reason: "You need to hold one end of " + lane.name + "." };
+      if (action.type === "reopen") {
+        if (actor.influence < 2) return { ok: false, reason: "Reopening " + lane.name + " costs 2 influence. You have " + actor.influence + "." };
+        const otherId = ownsA ? endB && endB.ownerId : endA && endA.ownerId;
+        if (otherId && otherId !== actor.id && relation(state, actor.id, otherId) < 0) {
+          return { ok: false, reason: "The other end of " + lane.name + " is hostile. Escort it, or settle the relation, before reopening it." };
+        }
+        return { ok: true };
+      }
+      if (escortCovers(state, lane, actor.id)) return { ok: false, reason: lane.name + " is already escorted for you." };
+      const ends = [];
+      if (ownsA) ends.push(endA);
+      if (ownsB) ends.push(endB);
+      const warship = ends.some(function (territory) {
+        const stack = territory.units || {};
+        return (stack.submarine | 0) + (stack.destroyer | 0) + (stack.carrier | 0) + (stack.battleship | 0) > 0;
+      });
+      if (!warship) return { ok: false, reason: "A submarine, destroyer, carrier, or battleship at your end of " + lane.name + " can escort it." };
       return { ok: true };
     }
     return { ok: false, reason: "Unknown order." };
@@ -1840,6 +1950,25 @@
       applyBase(state, action, opts);
     } else if (action.type === "explore") {
       applyExplore(state, action, rng || makeRandomRng(), opts);
+    } else if (action.type === "escort") {
+      const lane = laneById(state, action.laneId);
+      const actorName = state.countries[action.countryId].name;
+      lane.status = "escorted";
+      lane.escortId = action.countryId;
+      pushLog(state, {
+        kind: opts.fromAi ? "ai" : "player",
+        text: actorName + " escorts the " + lane.name + ". Supply can cross it for " + actorName + " and allies, and their withheld trade point returns. Other countries still see the lane as shut. " + lane.reason + (action.blurb ? " " + action.blurb : "")
+      });
+    } else if (action.type === "reopen") {
+      const lane = laneById(state, action.laneId);
+      const actorCountry = state.countries[action.countryId];
+      actorCountry.influence -= 2;
+      lane.status = "open";
+      lane.escortId = null;
+      pushLog(state, {
+        kind: opts.fromAi ? "ai" : "player",
+        text: actorCountry.name + " reopens the " + lane.name + " for 2 influence. Shipping, supply, and the withheld trade point return for both ends. " + lane.reason + (action.blurb ? " " + action.blurb : "")
+      });
     } else if (action.type === "endTurn") {
       advanceTurn(state);
       syncUnits(state);
@@ -2407,6 +2536,10 @@
     if (!data.timeline) data.timeline = { playing: false, speed: 1, cursor: 0, incomeYear: data.year };
     data.timeline.playing = false;
     if (!data.clock) data.clock = { remaining: data.settings && data.settings.clockSeconds ? data.settings.clockSeconds : 60, warned: false };
+    if (!data.lanes) {
+      const savedEra = eras.ERAS[data.eraId];
+      if (savedEra && savedEra.disruptions && savedEra.disruptions.length) data.lanes = buildLanes(savedEra);
+    }
     if (!data.chronicle) data.chronicle = [];
     if (!data.consultMemory) data.consultMemory = {};
     map.ids.forEach(function (id) {

@@ -351,6 +351,27 @@
       });
     }
 
+    if (state.lanes && (phase === "purchase" || phase === "noncombat" || phase === "simulation" || phase === "orders")) {
+      state.lanes.forEach(function (lane) {
+        const reopen = { type: "reopen", countryId: countryId, laneId: lane.id };
+        if (rules.legalAction(state, reopen).ok) {
+          candidates.push({
+            score: 34,
+            action: reopen,
+            blurb: country.name + " spends influence to reopen " + lane.name + "."
+          });
+        }
+        const escort = { type: "escort", countryId: countryId, laneId: lane.id };
+        if (rules.legalAction(state, escort).ok) {
+          candidates.push({
+            score: 26,
+            action: escort,
+            blurb: country.name + " escorts " + lane.name + " so supply and trade can cross."
+          });
+        }
+      });
+    }
+
     if ((phase === "purchase" || phase === "simulation" || phase === "orders") && country.influence >= 2 && (profile === "diplomatic" || profile === "balanced" || profile === "opportunistic" || country.influence >= 5)) {
       Object.keys(state.countries).forEach(function (otherId) {
         const other = state.countries[otherId];
