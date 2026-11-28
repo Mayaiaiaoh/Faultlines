@@ -268,28 +268,225 @@
     };
   }
 
-  function beginTurn(state) {
-    const id = state.order[state.turnIndex];
+  const PHASES = ["purchase", "combatMove", "combat", "noncombat", "mobilize", "collect"];
+  const PHASE_LABELS = {
+    purchase: "Purchase and repair",
+    combatMove: "Combat movement",
+    combat: "Resolve combat",
+    noncombat: "Non-combat movement",
+    mobilize: "Place units",
+    collect: "Collect income"
+  };
+
+  function phaseLabel(phase) {
+    return PHASE_LABELS[phase] || "Purchase and repair";
+  }
+
+  function phaseOf(state) {
+    if (!state) return "purchase";
+    if (state.mode === "timeline") return "simulation";
+    if (state.engagement) return "combat";
+    if (PHASES.indexOf(state.phase) !== -1) return state.phase;
+    return "purchase";
+  }
+
+  function phaseAllows(phase, type) {
+    if (type === "casualties" || type === "continueBattle" || type === "retreat" || type === "autoResolve") return true;
+    if (phase === "simulation") return type !== "advancePhase" && type !== "place";
+    if (phase === "purchase") return type === "reinforce" || type === "fortify" || type === "port" || type === "base" || type === "allegiance" || type === "openHostilities";
+    if (phase === "combatMove") return type === "attack";
+    if (phase === "combat") return false;
+    if (phase === "noncombat") return type === "move" || type === "explore";
+    if (phase === "mobilize") return type === "place";
+    return false;
+  }
+
+  function doctrineName(id) {
+    if (id === "balanced") return "Balanced";
+    if (id === "diplomatic") return "Diplomatic";
+    if (id === "expansionist") return "Expansionist";
+    return "Defensive";
+  }
+
+  function collectIncome(state, id, verb) {
     const country = state.countries[id];
-    state.activeCountryId = id;
-    state.spent = {};
-    state.orderQueue = [];
-    state.phase = "orders";
-    if (!country || country.eliminated || country.control === "dormant") return state;
+    if (!country || country.eliminated) return;
     const income = productionOf(state, id);
     const claims = claimInfluence(state, id);
     country.industry = Math.min(12, country.industry + income);
     country.influence = Math.min(6, country.influence + 1 + claims);
     pushLog(state, {
       kind: "system",
-      text: country.name + " collects " + income + " industry from supplied territories" + (claims ? ". Strategic holdings add " + claims + " influence" : "") + ". Influence is " + country.influence + "."
+      text: country.name + " " + (verb || "collects") + " " + income + " industry from supplied territories" + (claims ? ". Strategic holdings add " + claims + " influence" : "") + ". Influence is " + country.influence + "."
     });
+  }
+
+  function grantOpening(state) {
+    state.paid = {};
+    state.order.forEach(function (id) {
+      const country = state.countries[id];
+      if (!country || country.eliminated || country.control === "dormant") return;
+      collectIncome(state, id, "opens with");
+      state.paid[id] = 1;
+    });
+  }
+
+  function takeIncome(state, id) {
+    const country = state.countries[id];
+    if (!country || country.eliminated) return;
+    state.paid = state.paid || {};
+    if ((state.paid[id] || 0) < 2) {
+      state.paid[id] = 2;
+      pushLog(state, { kind: "system", text: country.name + " already holds this turn's industry." });
+      return;
+    }
+    collectIncome(state, id);
+  }
+
+  function readyUnits(state, territory) {
+    const moved = (state.moved && state.moved[territory.id]) || {};
+    const bag = {};
+    Object.keys(territory.units || {}).forEach(function (id) {
+      const n = (territory.units[id] | 0) - (moved[id] | 0);
+      if (n > 0) bag[id] = n;
+    });
+    return bag;
+  }
+
+  function rememberMoved(state, territoryId, selection) {
+    state.moved = state.moved || {};
+    const bag = state.moved[territoryId] || (state.moved[territoryId] = {});
+    Object.keys(selection || {}).forEach(function (id) {
+      bag[id] = (bag[id] | 0) + (selection[id] | 0);
+    });
+  }
+
+  function domainCounts(selection) {
+    let land = 0;
+    let sea = 0;
+    let air = 0;
+    Object.keys(selection || {}).forEach(function (id) {
+      const spec = units.byId[id];
+      const n = selection[id] | 0;
+      if (!spec || n < 1) return;
+      if (spec.domain === "land") land += n;
+      else if (spec.domain === "sea") sea += n;
+      else air += n;
+    });
+    return { land: land, sea: sea, air: air, transports: selection.transport | 0 };
+  }
+
+  function splitDomains(bag) {
+    const land = {};
+    const sea = {};
+    const air = {};
+    Object.keys(bag || {}).forEach(function (id) {
+      const n = bag[id] | 0;
+      if (n < 1 || !units.byId[id]) return;
+      const domain = units.byId[id].domain;
+      if (domain === "land") land[id] = n;
+      else if (domain === "sea") sea[id] = n;
+      else air[id] = n;
+    });
+    return { land: land, sea: sea, air: air };
+  }
+
+  function canTravel(state, fromId, toId, unitId, selection, friendly) {
+    const spec = units.byId[unitId];
+    const path = units.routePath(fromId, toId, unitId, friendly);
+    if (path) return { ok: true, path: path };
+    if (!spec || spec.domain !== "land") return { ok: false };
+    const transports = selection.transport | 0;
+    if (transports < 1) return { ok: false };
+    if (!sites.coastal(toId)) return { ok: false, reason: "Land units cross the sea only with a transport, and only onto a coast." };
+    const counts = domainCounts(selection);
+    if (counts.land > transports * 2) return { ok: false, reason: "Each transport carries two land units." };
+    const lift = units.routePath(fromId, toId, "transport", friendly);
+    if (!lift) return { ok: false, reason: "No transport route reaches that coast." };
+    return { ok: true, path: lift };
+  }
+
+  function attackDomains(selection, territoryId) {
+    const counts = domainCounts(selection);
+    if (counts.sea > 0 && counts.land < 1) return "Ships cannot attack or occupy a land theatre on their own.";
+    if (counts.sea > 0 && counts.land > 0) {
+      if (counts.transports < 1) return "Land units cross the sea only aboard a transport.";
+      if (counts.land > counts.transports * 2) return "Each transport carries two land units.";
+      if (!sites.coastal(territoryId)) return "An amphibious landing needs a coastal theatre.";
+    }
+    if (counts.land < 1 && counts.air < 1) return "Choose a unit that can fight for this theatre.";
+    return null;
+  }
+
+  function parkPurchases(state, countryId) {
+    const country = state.countries[countryId];
+    const bag = state.purchased && state.purchased[countryId];
+    if (!country || !bag) return;
+    Object.keys(bag).forEach(function (unitId) {
+      const n = bag[unitId] | 0;
+      if (n < 1) return;
+      let home = null;
+      ownedTerritories(state, countryId).forEach(function (territory) {
+        if (home || !inSupply(state, territory.id) || !units.canPlace(unitId, territory.id)) return;
+        if (territory.id === country.capital) home = territory;
+      });
+      if (!home) {
+        ownedTerritories(state, countryId).forEach(function (territory) {
+          if (!home && inSupply(state, territory.id) && units.canPlace(unitId, territory.id)) home = territory;
+        });
+      }
+      const spec = units.byId[unitId];
+      if (spec && spec.domain === "land") {
+        let carrier = null;
+        ownedTerritories(state, countryId).forEach(function (territory) {
+          if (carrier || !inSupply(state, territory.id) || !units.canPlace(unitId, territory.id)) return;
+          const pile = territory.units || {};
+          const ashore = (pile.infantry | 0) + (pile.artillery | 0) + (pile.armour | 0);
+          if ((pile.transport | 0) > 0 && sites.coastal(territory.id) && ashore < 1) carrier = territory;
+        });
+        if (carrier) home = carrier;
+      }
+      if (!home) return;
+      const pile = {};
+      pile[unitId] = n;
+      home.units = units.addTo(home.units, pile);
+      units.deriveTerritory(home);
+      bag[unitId] = 0;
+      pushLog(state, { kind: "system", text: country.name + " places " + n + " " + units.byId[unitId].name + " in " + home.name + "." });
+    });
+  }
+
+  function beginTurn(state) {
+    const id = state.order[state.turnIndex];
+    const country = state.countries[id];
+    state.activeCountryId = id;
+    state.spent = {};
+    state.moved = {};
+    state.orderQueue = [];
+    state.phase = "purchase";
+    if (!country || country.eliminated || country.control === "dormant") return state;
+    if (state.timeoutReport && state.timeoutReport.returned && state.timeoutReport.countryId !== country.id) {
+      state.timeoutReport = null;
+    }
+    if (country.returning) {
+      pushLog(state, { kind: "system", text: country.name + " has the seat again. The local clock takeover has ended." });
+      country.returning = false;
+      const prior = state.timeoutReport;
+      state.timeoutReport = {
+        countryId: country.id,
+        name: country.name,
+        doctrine: (prior && prior.countryId === country.id && prior.doctrine) || country.doctrine || "defensive",
+        returned: true
+      };
+    }
     state.clock = armClock(state, !!country.inactive);
     if (country.inactive) {
+      takeIncome(state, id);
       pushLog(state, {
         kind: "system",
         text: country.name + " is inactive. Income was collected. No orders are issued. If this country is attacked, the defence die is still rolled."
       });
+      advanceTurn(state);
     }
     return state;
   }
@@ -327,6 +524,10 @@
       if (!state.settings.aiEnabled && control === "ai") control = "dormant";
       if (control !== "human" && control !== "ai" && control !== "dormant") control = "ai";
       state.countries[id].control = control;
+      const doctrine = (setup.doctrines || {})[id];
+      if (doctrine === "balanced" || doctrine === "diplomatic" || doctrine === "expansionist" || doctrine === "defensive") {
+        state.countries[id].doctrine = doctrine;
+      }
     });
     if (role === "player") {
       const playerId = setup.playerCountryId;
@@ -443,7 +644,7 @@
       seasons: ["Spring", "Summer", "Autumn", "Winter"],
       turnIndex: 0,
       activeCountryId: null,
-      phase: "orders",
+      phase: "purchase",
       factions: clone(era.factions),
       countries: {},
       territories: {},
@@ -457,6 +658,8 @@
       diplomacy: null,
       orderQueue: [],
       spent: {},
+      moved: {},
+      purchased: {},
       settings: {
         aiEnabled: setup.aiEnabled !== false,
         risk: clamp(setup.risk == null ? 40 : setup.risk, 0, 100),
@@ -490,6 +693,7 @@
         factionId: spec.factionId,
         capital: spec.capital,
         profile: spec.profile,
+        doctrine: "defensive",
         loyalty: spec.loyalty,
         accent: spec.accent,
         industry: 0,
@@ -541,6 +745,7 @@
       else state.timeline.incomeYear = state.year;
     } else {
       state.turnIndex = firstActingIndex(state);
+      grantOpening(state);
       beginTurn(state);
     }
     syncUnits(state);
@@ -577,6 +782,15 @@
       if (state.mode !== "turn") return { ok: false, reason: "Timeline mode has no end-turn step." };
       return { ok: true };
     }
+    if (action.type === "advancePhase") {
+      if (state.mode !== "turn") return { ok: false, reason: "Timeline mode advances by the season, not by phases." };
+      if (state.engagement) return { ok: false, reason: "A battle is still open." };
+      return { ok: true };
+    }
+    const phase = phaseOf(state);
+    if (state.mode === "turn" && !phaseAllows(phase, action.type)) {
+      return { ok: false, reason: "That order belongs to a different phase. This phase is " + phaseLabel(phase) + "." };
+    }
     const actor = state.countries[action.countryId];
     if (!actor || actor.eliminated) return { ok: false, reason: "That country cannot act." };
     if (action.type === "reinforce") {
@@ -612,15 +826,21 @@
       if (!to) return { ok: false, reason: "That destination is not on the map." };
       if (!attacking && to.ownerId !== actor.id) return { ok: false, reason: "Units move only into your own territory." };
       if (attacking && to.ownerId === actor.id) return { ok: false, reason: "That territory is already yours." };
-      if (state.spent[from.id]) return { ok: false, reason: from.name + " has already acted this turn." };
       if (!units.countOf(selection)) return { ok: false, reason: "Choose the units for this order." };
-      if (!units.subtractFrom(from.units, selection)) return { ok: false, reason: "Those units are not in " + from.name + "." };
+      const ready = readyUnits(state, from);
+      if (!units.subtractFrom(ready, selection)) return { ok: false, reason: "Those units have already moved, or they are not in " + from.name + "." };
       const ids = Object.keys(selection);
+      const friendly = friendlyOwner(state, actor.id);
       for (let i = 0; i < ids.length; i += 1) {
         const spec = units.byId[ids[i]];
-        if (!units.route(from.id, to.id, ids[i], friendlyOwner(state, actor.id))) {
-          return { ok: false, reason: spec.name + " cannot reach " + to.name + " by " + (spec.domain === "sea" ? "sea" : spec.domain === "air" ? "air" : "land") + "." };
+        const trip = canTravel(state, from.id, to.id, ids[i], selection, friendly);
+        if (!trip.ok) {
+          return { ok: false, reason: trip.reason || (spec.name + " cannot reach " + to.name + " by " + (spec.domain === "sea" ? "sea" : spec.domain === "air" ? "air" : "land") + ".") };
         }
+      }
+      if (attacking) {
+        const domain = attackDomains(selection, to.id);
+        if (domain) return { ok: false, reason: domain };
       }
       if (attacking) {
         if (!inSupply(state, from.id)) return { ok: false, reason: "Out-of-supply units cannot attack." };
@@ -630,6 +850,18 @@
           return { ok: false, reason: "Not hostile to " + defender.name + ". Open hostilities first. That costs 1 influence." };
         }
       }
+      return { ok: true };
+    }
+    if (action.type === "place") {
+      const territory = state.territories[action.territoryId];
+      const spec = units.byId[action.unitId || "infantry"];
+      const amount = action.amount | 0;
+      const bag = (state.purchased && state.purchased[actor.id]) || {};
+      if (!territory || territory.ownerId !== actor.id) return { ok: false, reason: "Place units on a territory you own." };
+      if (!spec) return { ok: false, reason: "Unknown unit." };
+      if (!inSupply(state, territory.id)) return { ok: false, reason: territory.name + " is out of supply." };
+      if (!units.canPlace(spec.id, territory.id)) return { ok: false, reason: spec.name + " needs a coast." };
+      if (amount < 1 || (bag[spec.id] | 0) < amount) return { ok: false, reason: "Those units have not been purchased." };
       return { ok: true };
     }
     if (action.type === "openHostilities") {
@@ -1006,6 +1238,13 @@
     pushLog(state, { kind: "battle", text: "Round " + engagement.round + ". " + summary + rolls });
   }
 
+  function closeBattle(state) {
+    state.engagement = null;
+    if (state.mode === "timeline") state.phase = "simulation";
+    else if (state.afterBattle && PHASES.indexOf(state.afterBattle) !== -1) state.phase = state.afterBattle;
+    else state.phase = "combatMove";
+  }
+
   function finishRound(state) {
     const engagement = state.engagement;
     const to = state.territories[engagement.toId];
@@ -1019,18 +1258,37 @@
       engagement.outcome = "defender";
       engagement.status = "done";
       publishBattle(state, defender.name + " holds " + to.name + "." + lostNote);
-      state.engagement = null;
-      state.phase = state.mode === "timeline" ? "simulation" : "orders";
+      closeBattle(state);
       return;
     }
     if (!units.countOf(engagement.defenders)) {
+      const parts = splitDomains(engagement.attackers);
+      if (!units.countOf(parts.land)) {
+        const options = retreatOptions(state, engagement);
+        if (options.length) {
+          finishRetreat(state, pickRetreat(engagement, options).id);
+          pushLog(state, { kind: "battle", text: "Ships and aircraft cannot occupy " + to.name + " alone, so the survivors retreat." });
+          return;
+        }
+        engagement.attackers = {};
+        engagement.outcome = "defender";
+        engagement.status = "done";
+        publishBattle(state, defender.name + " holds " + to.name + ". Ships and aircraft cannot occupy a land theatre alone." + lostNote);
+        closeBattle(state);
+        return;
+      }
       const capitalFell = defender.capital === to.id;
       to.ownerId = attacker.id;
-      to.units = units.addTo({}, engagement.attackers);
+      to.units = units.addTo({}, parts.land);
+      if (units.countOf(parts.air)) to.units = units.addTo(to.units, parts.air);
+      if (units.countOf(parts.sea)) {
+        if (sites.coastal(to.id)) to.units = units.addTo(to.units, parts.sea);
+        else lostNote += " Sea units could not base inland and are lost.";
+      }
       to.defence = Math.max(0, to.defence - 1);
       units.deriveTerritory(to);
       releaseWork(state, to.id);
-      let summary = attacker.name + " takes " + to.name + " with " + stackText(engagement.attackers) + "." + lostNote;
+      let summary = attacker.name + " takes " + to.name + " with " + stackText(to.units) + "." + lostNote;
       if (capitalFell) {
         summary += " " + defender.name + " is conquered.";
         const rest = conquer(state, defender.id, attacker.id) || [];
@@ -1039,8 +1297,7 @@
       engagement.outcome = "attacker";
       engagement.status = "done";
       publishBattle(state, summary);
-      state.engagement = null;
-      state.phase = state.mode === "timeline" ? "simulation" : "orders";
+      closeBattle(state);
       return;
     }
     engagement.outcome = "round";
@@ -1114,6 +1371,7 @@
     const engagement = state.engagement;
     const dest = state.territories[toId];
     dest.units = units.addTo(dest.units, engagement.attackers);
+    rememberMoved(state, toId, engagement.attackers);
     units.deriveTerritory(dest);
     units.deriveTerritory(state.territories[engagement.fromId]);
     syncDefenders(state, engagement);
@@ -1121,8 +1379,7 @@
     engagement.status = "done";
     engagement.retreatTo = toId;
     publishBattle(state, state.countries[engagement.countryId].name + " retreats to " + dest.name + " with " + stackText(engagement.attackers) + ".", false);
-    state.engagement = null;
-    state.phase = state.mode === "timeline" ? "simulation" : "orders";
+    closeBattle(state);
   }
 
   function loseStranded(state) {
@@ -1133,8 +1390,7 @@
     engagement.outcome = "defender";
     engagement.status = "done";
     publishBattle(state, defender.name + " holds " + to.name + ". The attackers had no legal retreat after " + engagement.round + " rounds, so those units are lost.", false);
-    state.engagement = null;
-    state.phase = state.mode === "timeline" ? "simulation" : "orders";
+    closeBattle(state);
   }
 
   function driveEngagement(state, rng) {
@@ -1207,7 +1463,7 @@
     from.units = units.subtractFrom(from.units, selection);
     units.deriveTerritory(from);
     from.damaged = true;
-    state.spent[from.id] = "attack";
+    state.afterBattle = state.mode === "timeline" ? "simulation" : "combatMove";
     state.engagement = {
       fromId: from.id,
       toId: to.id,
@@ -1314,10 +1570,13 @@
     }
     const persuasion = 2 + rel + attackRoll + diplomatic;
     const advantage = Math.max(0, Math.min(3, Math.round((totalForces(state, target.id) - totalForces(state, actor.id)) / 4)));
-    const resistance = target.loyalty + defenceRoll + advantage;
+    const targetFaction = factionById(state, target.factionId);
+    const warBond = targetFaction && targetFaction.war && proposed !== target.factionId ? 2 : 0;
+    const resistance = target.loyalty + defenceRoll + advantage + warBond;
     const notes = ["Spent influence +2", "Relation " + rel];
     if (diplomatic) notes.push("Diplomatic profile +1");
     if (advantage) notes.push("Target strength +" + advantage + " resistance");
+    if (warBond) notes.push("Leaving a war alliance +" + warBond + " resistance");
     const success = persuasion > resistance;
     const summary = success
       ? target.name + " accepts. Persuasion " + persuasion + " against resistance " + resistance + "."
@@ -1494,6 +1753,24 @@
     });
   }
 
+  function applyAdvance(state, rng) {
+    if (state.orderQueue && state.orderQueue.length) commitQueue(state, rng || makeRandomRng());
+    if (state.engagement) return;
+    const phase = phaseOf(state);
+    const actor = state.countries[state.activeCountryId];
+    const idx = PHASES.indexOf(phase);
+    if (phase === "mobilize") parkPurchases(state, state.activeCountryId);
+    if (phase === "collect" || idx === -1) {
+      if (actor && !actor.eliminated && actor.control !== "dormant") takeIncome(state, actor.id);
+      const name = actor ? actor.name : "The turn";
+      pushLog(state, { kind: "system", text: name + " collects income and hands off the turn." });
+      advanceTurn(state);
+      return;
+    }
+    state.phase = PHASES[idx + 1];
+    pushLog(state, { kind: "system", text: (actor ? actor.name : "The turn") + " advances to " + phaseLabel(state.phase) + "." });
+  }
+
   function applyAction(state, action, rng, opts) {
     opts = opts || {};
     const check = legalAction(state, action);
@@ -1502,17 +1779,34 @@
       const gate = canActAs(state, action.countryId || state.activeCountryId);
       if (!gate.ok) return { ok: false, reason: gate.reason, state: state };
     }
-    if (action.type === "reinforce") {
+    if (action.type === "advancePhase") {
+      applyAdvance(state, rng || makeRandomRng());
+    } else if (action.type === "place") {
+      const territory = state.territories[action.territoryId];
+      const spec = units.byId[action.unitId || "infantry"];
+      const amount = action.amount | 0;
+      const pile = {};
+      pile[spec.id] = amount;
+      state.purchased[action.countryId][spec.id] -= amount;
+      territory.units = units.addTo(territory.units, pile);
+      units.deriveTerritory(territory);
+      pushLog(state, { kind: opts.fromAi ? "ai" : "player", text: state.countries[action.countryId].name + " places " + amount + " " + spec.name + " in " + territory.name + "." });
+    } else if (action.type === "reinforce") {
       const territory = state.territories[action.territoryId];
       const spec = units.byId[action.unitId || "infantry"];
       const amount = action.amount | 0;
       const placed = {};
       placed[spec.id] = amount;
       state.countries[action.countryId].industry -= spec.cost * amount;
-      territory.units = units.addTo(territory.units, placed);
-      units.deriveTerritory(territory);
-      territory.damaged = false;
-      pushLog(state, { kind: opts.fromAi ? "ai" : "player", text: state.countries[action.countryId].name + " places " + amount + " " + spec.name + " in " + territory.name + "." + (action.blurb ? " " + action.blurb : "") });
+      if (state.mode === "turn" && phaseOf(state) === "purchase") {
+        state.purchased[action.countryId] = units.addTo(state.purchased[action.countryId] || {}, placed);
+        pushLog(state, { kind: opts.fromAi ? "ai" : "player", text: state.countries[action.countryId].name + " buys " + amount + " " + spec.name + " for placement this turn." + (action.blurb ? " " + action.blurb : "") });
+      } else {
+        territory.units = units.addTo(territory.units, placed);
+        units.deriveTerritory(territory);
+        territory.damaged = false;
+        pushLog(state, { kind: opts.fromAi ? "ai" : "player", text: state.countries[action.countryId].name + " places " + amount + " " + spec.name + " in " + territory.name + "." + (action.blurb ? " " + action.blurb : "") });
+      }
     } else if (action.type === "fortify") {
       const territory = state.territories[action.territoryId];
       state.countries[action.countryId].industry -= 3;
@@ -1524,9 +1818,9 @@
       const selection = cleanSelection(action.selection);
       from.units = units.subtractFrom(from.units, selection);
       to.units = units.addTo(to.units, selection);
+      rememberMoved(state, to.id, selection);
       units.deriveTerritory(from);
       units.deriveTerritory(to);
-      state.spent[from.id] = "move";
       const lane = map.isSea(from.id, to.id) ? " by sea lane" : "";
       pushLog(state, { kind: opts.fromAi ? "ai" : "player", text: state.countries[action.countryId].name + " moves " + stackText(selection) + " from " + from.name + " to " + to.name + lane + "." + (action.blurb ? " " + action.blurb : "") });
     } else if (action.type === "attack") {
@@ -1724,19 +2018,43 @@
       advanceTurn(state);
     } else if (rule === "ai") {
       commitQueue(state, roller);
-      pushLog(state, { kind: "system", text: active.name + " ran out of time. The " + active.profile + " profile finishes the turn." });
+      const doctrine = active.doctrine || "defensive";
+      pushLog(state, {
+        kind: "system",
+        text: "Local clock expired. AI is handling this turn for " + active.name + " under the " + doctrineName(doctrine) + " doctrine. This timer runs in the browser only."
+      });
       const previous = active.control;
       active.control = "ai";
+      state.timeoutCountryId = active.id;
       if (typeof decide === "function") {
-        for (let i = 0; i < 4; i += 1) {
+        for (let i = 0; i < 24 && state.activeCountryId === active.id && !state.winner; i += 1) {
+          if (state.engagement) {
+            applyAction(state, { type: "autoResolve", countryId: active.id }, roller, { fromAi: true });
+            pushLog(state, { kind: "ai", text: "Timeout takeover. " + active.name + " auto-resolves the open battle." });
+            continue;
+          }
           const action = decide(state, active.id);
-          if (!action || action.type === "endTurn") break;
+          if (!action || action.type === "endTurn" || action.type === "advancePhase") {
+            applyAction(state, { type: "advancePhase", countryId: active.id }, roller, { fromAi: true });
+            pushLog(state, { kind: "ai", text: "Timeout takeover. " + active.name + " advances the phase." });
+            if (state.activeCountryId !== active.id) break;
+            continue;
+          }
           const result = applyAction(state, action, roller, { fromAi: true });
-          if (!result.ok) break;
+          pushLog(state, { kind: "ai", text: "Timeout takeover. " + (result.ok ? (action.blurb || action.type) : result.reason) });
+          if (!result.ok) {
+            applyAction(state, { type: "advancePhase", countryId: active.id }, roller, { fromAi: true });
+            if (state.activeCountryId !== active.id) break;
+          }
         }
       }
-      active.control = previous;
-      advanceTurn(state);
+      if (state.countries[active.id]) {
+        state.countries[active.id].control = previous;
+        state.countries[active.id].returning = true;
+      }
+      state.timeoutCountryId = null;
+      state.timeoutReport = { countryId: active.id, doctrine: doctrine, name: active.name };
+      if (state.activeCountryId === active.id) advanceTurn(state);
     } else {
       state.orderQueue = [];
       pushLog(state, { kind: "system", text: active.name + " ran out of time. The turn passes with no further orders." });
@@ -1845,8 +2163,9 @@
     const legal = [];
     const blocked = [];
     if (!from) return { legal: legal, blocked: blocked };
-    const types = Object.keys(from.units || {}).filter(function (id) {
-      return (from.units[id] | 0) > 0 && units.byId[id];
+    const ready = readyUnits(state, from);
+    const types = Object.keys(ready).filter(function (id) {
+      return (ready[id] | 0) > 0 && units.byId[id];
     });
     const friendly = friendlyOwner(state, from.ownerId);
     const maxMove = types.reduce(function (best, id) { return Math.max(best, units.byId[id].move); }, 0);
@@ -1859,13 +2178,21 @@
       types.forEach(function (unitId) {
         const path = units.routePath(fromId, id, unitId, friendly);
         if (path) {
-          able[unitId] = from.units[unitId];
+          able[unitId] = ready[unitId];
           routes[unitId] = path;
         } else {
           const why = units.explainBlock(fromId, id, unitId, friendly);
           if (why) denied.push(why);
         }
       });
+      const lift = (ready.transport | 0) > 0 && sites.coastal(id) ? units.routePath(fromId, id, "transport", friendly) : null;
+      if (lift) {
+        types.forEach(function (unitId) {
+          if (able[unitId] || !units.byId[unitId] || units.byId[unitId].domain !== "land") return;
+          able[unitId] = ready[unitId];
+          routes[unitId] = { distance: lift.distance, steps: lift.steps.slice(), amphibious: true };
+        });
+      }
       const any = Object.keys(able).length > 0;
       let kind = "illegal";
       if (other.ownerId === from.ownerId) kind = "move";
@@ -1893,7 +2220,17 @@
         reason = "Hostilities with " + (holder ? holder.name : "that country") + " are closed. " + other.name + " is in range.";
         if (denied.length) reason += " " + denied[0];
       }
-      blocked.push({ toId: id, name: other.name, kind: any ? "closed" : "illegal", reason: reason });
+      const entry = { toId: id, name: other.name, kind: any ? "closed" : "illegal", reason: reason };
+      if (kind === "closed" && any) {
+        let closedCost = 0;
+        Object.keys(routes).forEach(function (unitId) {
+          if (routes[unitId].distance > closedCost) closedCost = routes[unitId].distance;
+        });
+        entry.units = able;
+        entry.routes = routes;
+        entry.cost = closedCost;
+      }
+      blocked.push(entry);
     });
     return { legal: legal, blocked: blocked };
   }
@@ -2057,6 +2394,16 @@
     if (!data.log) data.log = [];
     if (!data.orderQueue) data.orderQueue = [];
     if (!data.spent) data.spent = {};
+    if (!data.moved) data.moved = {};
+    if (!data.purchased) data.purchased = {};
+    if (!data.paid) {
+      data.paid = {};
+      Object.keys(data.countries || {}).forEach(function (id) { data.paid[id] = 2; });
+    }
+    if (data.mode === "turn" && PHASES.indexOf(data.phase) === -1) data.phase = "purchase";
+    Object.keys(data.countries || {}).forEach(function (id) {
+      if (!data.countries[id].doctrine) data.countries[id].doctrine = "defensive";
+    });
     if (!data.timeline) data.timeline = { playing: false, speed: 1, cursor: 0, incomeYear: data.year };
     data.timeline.playing = false;
     if (!data.clock) data.clock = { remaining: data.settings && data.settings.clockSeconds ? data.settings.clockSeconds : 60, warned: false };
@@ -2149,11 +2496,29 @@
     neighboursOf: neighboursOf,
     ownedTerritories: ownedTerritories,
     sites: sites,
+    seaReach: function (state, fromId, ownerId) {
+      const owner = ownerId || (state.territories[fromId] && state.territories[fromId].ownerId);
+      if (!owner) return false;
+      const friendly = friendlyOwner(state, owner);
+      for (let i = 0; i < map.ids.length; i += 1) {
+        const id = map.ids[i];
+        if (id === fromId) continue;
+        const other = state.territories[id];
+        if (!other || other.ownerId === owner || !sites.coastal(id)) continue;
+        if (units.routePath(fromId, id, "transport", friendly)) return true;
+      }
+      return false;
+    },
     draftSelection: function (state, fromId, toId, keep) {
       const territory = state.territories[fromId];
       if (!territory) return {};
-      return units.draft(territory.units, fromId, toId, keep | 0, friendlyOwner(state, territory.ownerId));
+      return units.draft(readyUnits(state, territory), fromId, toId, keep | 0, friendlyOwner(state, territory.ownerId));
     },
+    PHASES: PHASES,
+    phaseOf: phaseOf,
+    phaseLabel: phaseLabel,
+    DOCTRINES: ["defensive", "balanced", "diplomatic", "expansionist"],
+    doctrineName: doctrineName,
     unitStrength: function (bag) { return units.strengthOf(bag); },
     syncUnits: syncUnits,
     viewerOf: function (state) { return units.viewerOf(state); },

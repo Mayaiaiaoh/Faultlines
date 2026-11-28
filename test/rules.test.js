@@ -11,7 +11,7 @@ function assert(cond, msg) {
 }
 
 function playerState(extra) {
-  return rules.startCampaign(Object.assign({
+  const state = rules.startCampaign(Object.assign({
     eraId: "1914",
     mode: "turn",
     role: "player",
@@ -19,6 +19,8 @@ function playerState(extra) {
     aiEnabled: true,
     risk: 40
   }, extra || {}));
+  state.phase = "combatMove";
+  return state;
 }
 
 const geo = require("../js/geography");
@@ -134,6 +136,7 @@ assert(thrown.attackRolls[0].roll === 2 && thrown.defenceRolls[0].roll === 2, "r
 assert(thrown.outcome === "defender", "the defender's hit removes the attacker");
 
 const court = playerState();
+court.phase = "purchase";
 const proposal = rules.applyAction(court, {
   type: "allegiance", countryId: "britain", targetCountryId: "italy", proposedFactionId: "entente",
   useProvidedRolls: true, attackRoll: 6, defenceRoll: 1
@@ -209,6 +212,7 @@ assert(vetoed.countries.britain.inactive, "two vetoes leave the timed-out seat i
 assert(vetoed.countries.britain.control === "human", "a veto does not hand the seat to AI");
 assert(vetoed.activeCountryId !== "britain", "the game continues past the inactive seat");
 vetoed.countries.france.inactive = true;
+vetoed.phase = "combatMove";
 const forced = rules.applyAction(vetoed, {
   type: "attack",
   countryId: "germany",
@@ -226,10 +230,12 @@ const back = rules.restoreCountry(vetoed, "britain");
 assert(back.ok && !vetoed.countries.britain.inactive, "a restored seat can take a later turn");
 
 const queued = playerState({ clockRule: "queue", clockEnabled: true });
+queued.phase = "purchase";
 const staged = rules.stageAction(queued, { type: "reinforce", countryId: "britain", territoryId: "british-isles", amount: 1 });
 assert(staged.ok, staged.reason || "stage");
 rules.applyClockExpiry(queued, rules.makeRandomRng(), function () { return { type: "endTurn" }; });
-assert(queued.territories["british-isles"].forces === 4, "queued reinforce resolves on expiry");
+assert(queued.purchased.britain.infantry === 1, "queued purchase resolves on expiry");
+assert(queued.territories["british-isles"].forces === 3, "a purchase stays off the map until placement");
 
 const bad = rules.loadFromString("{");
 assert(!bad.ok, "broken save");
@@ -342,18 +348,22 @@ units.CATALOGUE.forEach(function (unit) {
 const block = models.constructors.mass();
 assert(block.positions.length > 30, "an unidentified stack has a block, not a letter");
 
-const seaMove = rules.legalAction(playerState(), {
+const seaTable = playerState();
+seaTable.phase = "noncombat";
+const seaMove = rules.legalAction(seaTable, {
   type: "move", countryId: "britain", fromId: "british-isles", toId: "north-america",
   selection: { infantry: 1 }
 });
 assert(!seaMove.ok, "infantry cannot cross a sea lane: " + seaMove.reason);
 const ship = playerState();
+ship.phase = "noncombat";
 const naval = rules.legalAction(ship, {
   type: "move", countryId: "britain", fromId: "british-isles", toId: "oceania",
   selection: { destroyer: 1 }
 });
 assert(naval.ok, "a destroyer can use a sea lane: " + naval.reason);
 const flyer = playerState();
+flyer.phase = "noncombat";
 flyer.territories["british-isles"].units.fighter = 1;
 const airLane = rules.legalAction(flyer, {
   type: "move", countryId: "britain", fromId: "british-isles", toId: "oceania",
@@ -385,7 +395,7 @@ assert(restored.state.territories.germany.forces === units.strengthOf(restored.s
 const hidden = rules.assessVisibility(playerState(), "britain", "germany");
 assert(hidden.territories.every(function (item) { return item.units == null && item.status === "unknown"; }), "an inspection does not reveal a hidden stack");
 
-["1914", "1939", "2045"].forEach(function (eraId) {
+["1914", "1939", "1947", "2020", "2045"].forEach(function (eraId) {
   const problems = rules.validateEra(scenarios.ERAS[eraId]);
   assert(!problems.length, (problems[0] || eraId));
   const started = rules.startCampaign({ eraId: eraId, mode: "turn", role: "spectator", aiEnabled: false });
@@ -481,6 +491,128 @@ rules.syncUnits(aiHop);
 const planned = ai.chooseAction(aiHop, "germany", "expansionist");
 assert(planned.type === "attack" && planned.toId === "middle-east", "the AI uses a legal route beyond the neighbouring theatres, got " + planned.type + " " + planned.toId);
 assert(map.neighbours.germany.indexOf("middle-east") === -1, "the Middle East is not a neighbour of Central Europe");
+
+const cold = scenarios.ERAS["1947"];
+assert(cold && cold.startYear === 1947 && cold.factions.every(function (faction) { return !faction.war; }), "the Cold War starts in 1947 with no bloc already at war");
+assert(scenarios.ERAS["1939"].next === "1947" && cold.next === "2020" && scenarios.ERAS["2020"].next === "2045", "the era chain runs 1939, 1947, 2020, 2045");
+const modern = scenarios.ERAS["2020"];
+assert(/fictional alternate history/i.test(modern.political) && /not a record of any real war in 2020/i.test(modern.political), "2020 is labelled fictional alternate history");
+assert(modern.factions.filter(function (faction) { return faction.war; }).length === 2, "the fictional 2020 crisis has two hostile compacts");
+
+const twice = playerState();
+twice.phase = "noncombat";
+twice.territories["british-isles"].units = { infantry: 1, destroyer: 1, transport: 1 };
+rules.syncUnits(twice);
+const firstMove = rules.applyAction(twice, {
+  type: "move", countryId: "britain", fromId: "british-isles", toId: "oceania", selection: { transport: 1 }
+});
+assert(firstMove.ok, firstMove.reason || "first unit moves");
+const secondMove = rules.applyAction(twice, {
+  type: "move", countryId: "britain", fromId: "british-isles", toId: "subsahara", selection: { destroyer: 1 }
+});
+assert(secondMove.ok, secondMove.reason || "a second unit can leave the same theatre");
+const original = rules.applyAction(twice, {
+  type: "move", countryId: "britain", fromId: "oceania", toId: "india", selection: { transport: 1 }
+});
+assert(original.ok, original.reason || "a transport that started in Oceania can still move");
+const again = rules.legalAction(twice, {
+  type: "move", countryId: "britain", fromId: "oceania", toId: "india", selection: { transport: 1 }
+});
+assert(!again.ok, "the transport that already arrived cannot move again");
+
+const ships = playerState();
+const ashore = rules.legalAction(ships, {
+  type: "attack", countryId: "britain", fromId: "british-isles", toId: "france", selection: { destroyer: 1 }
+});
+assert(!ashore.ok && /cannot attack or occupy|cannot reach|different phase|Not hostile/.test(ashore.reason), "a ship cannot take a land theatre alone: " + ashore.reason);
+ships.territories["british-isles"].units.infantry = 1;
+ships.relations["america|britain"] = -2;
+const navalRaid = rules.legalAction(ships, {
+  type: "attack", countryId: "britain", fromId: "british-isles", toId: "north-america", selection: { destroyer: 1 }
+});
+assert(!navalRaid.ok && /cannot attack or occupy/.test(navalRaid.reason), "a ship with a sea route still cannot take land: " + navalRaid.reason);
+const riding = rules.legalAction(ships, {
+  type: "attack", countryId: "britain", fromId: "british-isles", toId: "north-america",
+  selection: { infantry: 1, transport: 1 }
+});
+assert(riding.ok, "a transport can carry a land unit onto a hostile coast: " + riding.reason);
+
+const phases = playerState();
+phases.phase = "purchase";
+const earlyAttack = rules.legalAction(phases, {
+  type: "attack", countryId: "germany", fromId: "germany", toId: "france", selection: { infantry: 1 }
+});
+assert(!earlyAttack.ok && /phase/.test(earlyAttack.reason), "combat movement is not legal during purchase");
+["combatMove", "combat", "noncombat", "mobilize", "collect", "handoff"].forEach(function () {
+  const step = rules.applyAction(phases, { type: "advancePhase", countryId: phases.activeCountryId });
+  assert(step.ok, step.reason || "advance");
+});
+assert(phases.phase === "purchase" && phases.activeCountryId !== "britain", "collect hands the turn to the next country");
+
+const clockAi = playerState({ clockRule: "ai", clockEnabled: true });
+clockAi.phase = "purchase";
+clockAi.countries.britain.doctrine = "defensive";
+clockAi.countries.britain.control = "human";
+const taken = [];
+rules.applyClockExpiry(clockAi, rules.makeSeededRng(4), function (current, id) {
+  const action = ai.chooseAction(current, id, current.countries[id].doctrine || "defensive");
+  taken.push(action && action.type);
+  return action;
+});
+assert(clockAi.countries.britain.control === "human", "timeout takeover gives the seat back");
+assert(clockAi.activeCountryId !== "britain", "the turn moves on after the local timeout");
+assert(clockAi.countries.britain.returning, "the seat is marked to return");
+assert(clockAi.log.some(function (entry) { return entry.text.indexOf("Timeout takeover") !== -1; }), "timeout actions are logged");
+assert(clockAi.log.some(function (entry) { return entry.text.indexOf("browser only") !== -1; }), "the timer is labelled local-only");
+const defensive = ai.chooseAction(playerState(), "germany", "defensive");
+assert(!defensive || defensive.type !== "openHostilities", "defensive does not open a new war");
+const balanced = ai.chooseAction(playerState(), "germany", "balanced");
+assert(!balanced || balanced.type !== "openHostilities", "balanced does not open a new war");
+
+const seat = playerState();
+seat.order = ["france", "britain"];
+seat.turnIndex = 0;
+seat.activeCountryId = "france";
+seat.countries.britain.returning = true;
+rules.advanceTurn(seat);
+assert(seat.activeCountryId === "britain", "the next turn can be the returning seat");
+assert(seat.log.some(function (entry) { return entry.text.indexOf("has the seat again") !== -1; }), "control returns with a log line");
+assert(!seat.countries.britain.returning, "the return flag clears");
+assert(seat.timeoutReport && seat.timeoutReport.returned && seat.timeoutReport.countryId === "britain", "the returned seat keeps a visible takeover report");
+
+const openingFight = playerState();
+openingFight.phase = "combatMove";
+openingFight.activeCountryId = "germany";
+const committed = ai.chooseAction(openingFight, "germany", "expansionist");
+assert(committed.type === "attack" && (committed.toId === "france" || committed.toId === "russia"), "an expansionist with a real land advantage attacks, got " + committed.type + " " + committed.toId);
+
+const loaded = playerState();
+loaded.phase = "combatMove";
+loaded.activeCountryId = "britain";
+loaded.countries.britain.control = "ai";
+loaded.territories["british-isles"].units = { infantry: 2, transport: 1 };
+loaded.territories["north-america"].units = { infantry: 1 };
+loaded.relations["america|britain"] = -2;
+rules.syncUnits(loaded);
+const raid = ai.chooseAction(loaded, "britain", "expansionist");
+assert(raid.type === "attack" && raid.toId === "north-america", "an owned transport is used for a coastal attack, got " + raid.type + " " + raid.toId);
+assert(raid.selection && raid.selection.transport >= 1 && raid.selection.infantry >= 1, "the landing loads land onto the transport already in that theatre");
+
+const stage = playerState();
+stage.phase = "noncombat";
+stage.activeCountryId = "britain";
+stage.countries.britain.control = "ai";
+stage.territories["british-isles"].units = { infantry: 3 };
+stage.territories.oceania.units = { transport: 1 };
+rules.syncUnits(stage);
+const sail = ai.chooseAction(stage, "britain", "industrial");
+assert(sail.type === "move" && sail.selection && sail.selection.transport >= 1 && sail.toId === "british-isles", "an empty transport sails to the coast that already has land, got " + sail.type + " " + (sail.toId || ""));
+
+const peace = rules.startCampaign({ eraId: "1947", mode: "turn", role: "spectator", aiEnabled: true, risk: 40, clockEnabled: false });
+peace.phase = "combatMove";
+peace.activeCountryId = "usa";
+const quiet = ai.chooseAction(peace, "usa", "expansionist");
+assert(!quiet || quiet.type !== "openHostilities", "Cold War expansionists do not open a war just to use a transport");
 
 if (failures.length) {
   console.error(failures.join("\n"));

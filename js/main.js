@@ -33,7 +33,8 @@
       clockRule: "pass",
       allowSpectators: true,
       allowStrategists: true,
-      countryControl: {}
+      countryControl: {},
+      doctrines: {}
     },
     selectedId: "british-isles",
     amount: 1,
@@ -421,7 +422,8 @@
       startSeason: setup.startSeason,
       allowSpectators: setup.allowSpectators,
       allowStrategists: setup.allowStrategists,
-      countryControl: Object.assign({}, setup.countryControl)
+      countryControl: Object.assign({}, setup.countryControl),
+      doctrines: Object.assign({ [setup.playerCountryId]: "defensive" }, setup.doctrines || {})
     };
   }
 
@@ -505,7 +507,8 @@
     }
     if (state.clock && state.clock.remaining <= 0) {
       rules.applyClockExpiry(state, rng, function (current, id) {
-        return ai.chooseAction(current, id, ai.consult(current, id, rng));
+        const doctrine = (current.countries[id] && current.countries[id].doctrine) || "defensive";
+        return ai.chooseAction(current, id, doctrine);
       });
       autosave();
       draw();
@@ -701,6 +704,24 @@
         ui.hideSeq = 0;
         autosave();
       }
+    } else if (act === "advance-phase" && state) {
+      const stepped = rules.applyAction(state, { type: "advancePhase", countryId: state.activeCountryId }, rng);
+      ui.notice = stepped.ok ? "" : stepped.reason;
+      if (stepped.ok) {
+        ui.hideSeq = 0;
+        autosave();
+        draw();
+        pumpAi();
+      }
+    } else if (act === "place" && state) {
+      const actorId = actingId(state, ui);
+      issue(state, {
+        type: "place",
+        countryId: actorId,
+        territoryId: ui.selectedId,
+        unitId: node.dataset.unit || "infantry",
+        amount: Number(node.dataset.count) || 1
+      });
     } else if (act === "end-turn" && state) {
       const ended = rules.endHumanTurn(state, rng);
       ui.notice = ended.ok ? ((ended.notes && ended.notes[0]) || "") : ended.reason;
@@ -817,6 +838,10 @@
     if (!field) return;
     if (field === "player") ui.setup.playerCountryId = event.target.value;
     else if (field === "control") ui.setup.countryControl[event.target.dataset.country] = event.target.value;
+    else if (field === "doctrine") {
+      ui.setup.doctrines = ui.setup.doctrines || {};
+      ui.setup.doctrines[event.target.dataset.country] = event.target.value;
+    }
     else if (field === "strategist") ui.setup.strategistCountryId = event.target.value;
     else if (field === "strategist-profile") ui.setup.strategistProfile = event.target.value;
     else if (field === "clock-seconds") {

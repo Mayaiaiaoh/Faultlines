@@ -800,8 +800,9 @@
         return (spec ? spec.name : id) + " " + look.units[id];
       }).join(", ") : "";
       body += '<p class="faint">' + esc(strengthLine + unitLine) + " · production " + selected.production + " · strategic value " + selected.strategic + (selected.ownerId === actor.id ? " · " + (supplied ? "in supply" : "out of supply") : "") + (owner.capital === selected.id ? " · capital" : "") + ".</p>";
-      const spent = state.spent && state.spent[selected.id];
-      if (spent && ownOrders && selected.ownerId === actor.id) body += '<p class="notice">' + esc(selected.name) + " has already " + esc(spent === "attack" ? "attacked" : "moved") + " this turn.</p>";
+      const movedBag = state.moved && state.moved[selected.id];
+      const movedCount = movedBag ? Object.keys(movedBag).reduce(function (sum, id) { return sum + (movedBag[id] | 0); }, 0) : 0;
+      if (movedCount && ownOrders && selected.ownerId === actor.id) body += "<p class=\"notice\">" + movedCount + " unit" + (movedCount === 1 ? "" : "s") + " here already moved and cannot move again. The others still can.</p>";
       if (!ownOrders && actor.control === "human") {
         body += "<p>This human's forces and resources stay hidden until they take the keyboard. Inspection does not change whose turn it is.</p>";
       } else {
@@ -811,17 +812,25 @@
       if (!state.engagement && selected.ownerId === actor.id) {
         const board = rules.destinations ? rules.destinations(state, selected.id) : { legal: [], blocked: [] };
         const quick = [];
+        const phaseNow = rules.phaseOf(state);
         board.legal.forEach(function (option) {
+          if (phaseNow === "combatMove" && option.kind !== "attack") return;
+          if (phaseNow === "noncombat" && option.kind !== "move") return;
+          if (phaseNow !== "combatMove" && phaseNow !== "noncombat" && phaseNow !== "simulation") return;
           const verb = option.kind === "attack" ? "Attack" : "Move";
           Object.keys(option.units).forEach(function (unitId) {
             const spec = catalogue.filter(function (item) { return item.id === unitId; })[0];
             if (!spec) return;
             const count = Math.max(1, Math.min(shown, option.units[unitId] | 0));
             const route = option.routes[unitId];
-            const label = verb + " " + shortName(option.toId) + " · " + count + " " + spec.name;
-            const detail = verb + " " + count + " " + spec.name + " to " + option.name + ", " + route.distance + " movement, " + pathNames(state, route.steps);
             const selection = {};
             selection[unitId] = count;
+            let label = verb + " " + shortName(option.toId) + " · " + count + " " + spec.name;
+            if (route.amphibious && unitId !== "transport") {
+              selection.transport = Math.max(1, Math.ceil(count / 2));
+              label += " with Transport";
+            }
+            const detail = verb + " " + count + " " + spec.name + " to " + option.name + ", " + route.distance + " movement, " + pathNames(state, route.steps);
             const action = option.kind === "attack"
               ? { type: "attack", countryId: actor.id, fromId: selected.id, toId: option.toId, selection: selection }
               : { type: "move", countryId: actor.id, fromId: selected.id, toId: option.toId, selection: selection };
@@ -842,6 +851,15 @@
           body += "</details>";
         }
       }
+      if (rules.phaseOf(state) === "mobilize" && selected.ownerId === actor.id) {
+        const bag = (state.purchased && state.purchased[actor.id]) || {};
+        Object.keys(bag).forEach(function (unitId) {
+          if ((bag[unitId] | 0) < 1) return;
+          const spec = catalogue.filter(function (item) { return item.id === unitId; })[0];
+          const place = rules.legalAction(state, { type: "place", countryId: actor.id, territoryId: selected.id, unitId: unitId, amount: 1 });
+          body += buttonOrWhy("place", "Place " + (spec ? spec.name : unitId) + " here", gate.ok && place.ok, gate.ok ? place.reason : gate.reason, null, null, ' data-unit="' + unitId + '" data-count="1"');
+        });
+      }
       body += '<label class="field">How many of a type <strong id="amount-label">' + shown + '</strong><input id="amount" type="range" min="1" max="8" value="' + Math.min(shown, 8) + '"></label>';
       const fortify = rules.legalAction(state, { type: "fortify", countryId: actor.id, territoryId: selected.id });
       body += '<details class="build-orders"><summary>Build, fortify, port, base</summary><div class="stack">';
@@ -849,7 +867,7 @@
         catalogue.forEach(function (spec) {
           const reinforce = rules.legalAction(state, { type: "reinforce", countryId: actor.id, territoryId: selected.id, unitId: spec.id, amount: 1 });
           if (!reinforce.ok && spec.domain === "sea") return;
-          body += buttonOrWhy("reinforce", "Place " + spec.name + " (" + spec.cost + " industry)", gate.ok && reinforce.ok, gate.ok ? reinforce.reason : gate.reason, null, null, ' data-unit="' + spec.id + '" data-count="1"');
+          body += buttonOrWhy("reinforce", "Buy " + spec.name + " (" + spec.cost + " industry)", gate.ok && reinforce.ok, gate.ok ? reinforce.reason : gate.reason, null, null, ' data-unit="' + spec.id + '" data-count="1"');
         });
       }
       body += buttonOrWhy("fortify", "Fortify (3 industry)", gate.ok && fortify.ok, gate.ok ? fortify.reason : gate.reason);
@@ -873,15 +891,22 @@
     }
     if (state.mode === "turn") {
       body += '<label class="checks"><span><input type="checkbox" data-field="stage"' + (ui.stage ? " checked" : "") + "> Stage instead of resolving now</span></label>";
-      body += '<p class="faint">Staged orders resolve in order when you end the turn, or if the play clock is set to execute them. A later order can fail if an earlier one spent the resource.</p>';
+      body += '<p class="faint">Staged orders stay visible with the country that issued them. They resolve when you advance this phase, or if the local clock is set to execute them.</p>';
       const queue = state.orderQueue || [];
       if (queue.length) {
         body += queue.map(function (action, index) {
-          return '<div class="queue-row"><span></span><span>' + esc(orderLabel(state, action)) + '</span><button class="btn-quiet" data-act="unstage" data-index="' + index + '">Remove</button></div>';
+          const who = action.countryId && state.countries[action.countryId] ? state.countries[action.countryId].name + " · " : "";
+          return '<div class="queue-row"><span></span><span>' + esc(who + orderLabel(state, action)) + '</span><button class="btn-quiet" data-act="unstage" data-index="' + index + '">Remove</button></div>';
         }).join("");
         body += '<div class="row-actions"><button class="btn" data-act="commit">Resolve staged orders</button><button class="btn-quiet" data-act="clear-queue">Clear</button></div>';
       }
-      body += '<button class="btn primary" data-act="end-turn">End turn</button>';
+      const phaseNow = rules.phaseOf(state);
+      const phases = (rules.PHASES || []).map(function (id) {
+        return '<li class="' + (id === phaseNow ? "on" : "") + '">' + esc(rules.phaseLabel(id)) + "</li>";
+      }).join("");
+      body += '<ol class="phases">' + phases + "</ol>";
+      const nextLabel = phaseNow === "collect" ? "Collect income and hand off" : "Next phase";
+      body += '<button class="btn primary" data-act="advance-phase">' + nextLabel + "</button>";
     }
     if (ui.notice) body += '<p class="notice">' + esc(ui.notice) + "</p>";
     return card("Orders", body);
@@ -911,8 +936,15 @@
       return "Next: continue the battle, retreat to a legal theatre, or auto-resolve.";
     }
     const queue = state.orderQueue || [];
-    if (queue.length) return "Next: resolve " + queue.length + " staged order" + (queue.length === 1 ? "" : "s") + ", or end the turn.";
-    return "Phase: orders. Select a theatre, then a unit move or attack. End the turn when nothing remains.";
+    if (queue.length) return "Next: resolve " + queue.length + " staged order" + (queue.length === 1 ? "" : "s") + ", or advance the phase.";
+    const phase = rules.phaseOf(state);
+    if (phase === "purchase") return "Phase: purchase and repair. Buy units, fortify, or open diplomacy, then advance.";
+    if (phase === "combatMove") return "Phase: combat movement. Attacks only. Each unit can move once.";
+    if (phase === "combat") return "Phase: resolve combat, then advance.";
+    if (phase === "noncombat") return "Phase: non-combat movement into friendly theatres.";
+    if (phase === "mobilize") return "Phase: place the units bought this turn.";
+    if (phase === "collect") return "Phase: collect income and hand off the turn.";
+    return "Select a theatre, then a legal order for this phase.";
   }
 
   function pathNames(state, steps) {
@@ -988,8 +1020,8 @@
     }
     const rule = expiryName(state.settings.clockRule);
     const clock = state.settings.clockEnabled
-      ? "Local play clock: " + clockLabel(state.settings.clockSeconds) + " on each human turn. One warning fires as the time runs down. If it expires, the rule is: " + rule + ". Two human seats can veto that. The timed-out country then stays in the war, gives no orders, and still rolls a defence die if attacked."
-      : "Local play clock is off. A human turn ends when you press End turn.";
+      ? "Local-only timer, on this computer, not an online server clock: " + clockLabel(state.settings.clockSeconds) + " on each human turn. One warning fires as the time runs down. If it expires, the rule is: " + rule + ". Two human seats can veto that. The timed-out country then stays in the war, gives no orders, and still rolls a defence die if attacked."
+      : "Local-only timer is off. It is not an online server clock. Advance each phase yourself.";
     const vetoes = state.clock && state.clock.vetoes || [];
     let veto = "";
     if (state.settings.clockEnabled) {
@@ -1015,7 +1047,7 @@
       "<p>Countries act in the scenario order, rotated so your seat goes first. AI countries use the same orders you do.</p>" +
       "<p>" + esc(clock) + "</p>" +
       veto +
-      '<p class="faint">The play clock is a per-turn deadline, from 30 seconds to a week. It does not change how fast a timeline would run. Closing the table does not reset a week; the deadline is a time of day.</p>');
+      '<p class="faint">This timer is local-only. It runs in this browser, not on an online server. It is a per-turn deadline, from 30 seconds to a week. Closing the table does not reset a week; the deadline is a time of day.</p>');
   }
 
   function seatCard(state) {
@@ -1047,8 +1079,12 @@
       status.push("<span class=\"pill\">Timeline · " + esc(state.seasons[state.season]) + " · " + state.timeline.speed + "× · " + (state.timeline.playing ? "running" : "paused") + "</span>");
     } else if (active) {
       const who = active.control === "human" ? "your order" : active.control === "ai" ? "AI · " + active.profile : "dormant";
-      const phase = state.engagement ? "Battle" : (state.phase === "orders" ? "Orders" : "Turn");
-      status.push("<span class=\"pill\">" + phase + " · <strong>" + esc(active.name) + "</strong> · " + esc(who) + " · round " + state.round + "</span>");
+      const phaseName = state.engagement ? "Resolve combat" : rules.phaseLabel(rules.phaseOf(state));
+      status.push("<span class=\"pill\">" + esc(phaseName) + " · <strong>" + esc(active.name) + "</strong> · " + esc(who) + " · round " + state.round + "</span>");
+      if (state.timeoutCountryId === active.id) status.push("<span class=\"pill warn\">AI is handling this turn</span>");
+      if (state.timeoutReport && state.timeoutReport.countryId !== active.id) {
+        status.push("<span class=\"pill warn\">AI handled " + esc(state.timeoutReport.name) + " (" + esc(rules.doctrineName(state.timeoutReport.doctrine)) + "). The seat returns on that country's next turn.</span>");
+      }
       if (state.settings.clockEnabled && active.control === "human") {
         const warnAt = state.clock && state.clock.warnAt || 10;
         const warn = state.clock.remaining <= warnAt ? " warn" : "";
@@ -1066,6 +1102,12 @@
     }
     const hotseat = actor && state.seats.playerCountryId && actor.id !== state.seats.playerCountryId
       ? '<p class="notice">Hotseat. Pass this machine to ' + esc(actor.name) + ".</p>" : "";
+    const report = state.timeoutReport;
+    const takeover = report
+      ? '<p class="takeover" role="status">' + (report.returned
+        ? "You have the seat again. The local clock expired on the previous turn, so the " + esc(rules.doctrineName(report.doctrine)) + " doctrine finished it for " + esc(report.name) + ". Those orders are logged as timeout takeover. This timer runs in this browser only."
+        : "Local clock expired. AI handled " + esc(report.name) + " under the " + esc(rules.doctrineName(report.doctrine)) + " doctrine. Each order is logged as timeout takeover. The seat returns on that country's next turn. This timer runs in this browser only, not as an online match.") + "</p>"
+      : "";
     const html = '<div class="shell">' +
       '<header class="topbar"><div class="brand">' + mark() + "<div><h1>FAULTLINES</h1><p>" + (anime ? "2D anime board" : "Strategy board") + "</p></div></div>" +
       '<div class="top-status">' + status.join("") + "</div>" +
@@ -1076,6 +1118,7 @@
       '<button class="btn-quiet" data-act="load-open">Load</button>' +
       '<button class="btn-quiet" data-act="rules">Rules</button>' +
       "</div></header>" +
+      takeover +
       '<div class="stage"><div class="map-column"><div class="map-frame"><div id="map-slot"></div>' +
       '<div class="zoom-bar"><button type="button" class="btn" data-act="zoom-in" aria-label="Zoom in">+</button>' +
       '<button type="button" class="btn" data-act="zoom-out" aria-label="Zoom out">−</button>' +
@@ -1119,12 +1162,18 @@
       const faction = era.factions.filter(function (f) { return f.id === country.factionId; })[0];
       const yours = setupState.role === "player" && setupState.playerCountryId === country.id;
       const control = setupState.countryControl[country.id] || "ai";
+      const doctrine = (setupState.doctrines && setupState.doctrines[country.id]) || "defensive";
+      const doctrineSelect = '<select data-field="doctrine" data-country="' + country.id + '" title="Fallback if the local timer hands this turn to AI">' +
+        ["defensive", "balanced", "diplomatic", "expansionist"].map(function (value) {
+          const label = value.charAt(0).toUpperCase() + value.slice(1);
+          return '<option value="' + value + '"' + (doctrine === value ? " selected" : "") + ">" + label + "</option>";
+        }).join("") + "</select>";
       const select = yours ? "<span>You</span>" : '<select data-field="control" data-country="' + country.id + '">' +
         ["ai", "human", "dormant"].map(function (value) {
           const label = value === "ai" ? "AI" : value === "human" ? "Human hotseat" : "Dormant";
           return '<option value="' + value + '"' + (control === value ? " selected" : "") + ">" + label + "</option>";
         }).join("") + "</select>";
-      return '<label class="country-pick"><input type="radio" name="player" data-field="player" value="' + country.id + '"' + (setupState.playerCountryId === country.id ? " checked" : "") + (setupState.role === "player" ? "" : " disabled") + '><span><strong>' + esc(country.name) + '</strong><br><span class="faint">' + esc(faction.name) + " · " + esc(country.profile) + "</span></span>" + select + "</label>";
+      return '<label class="country-pick"><input type="radio" name="player" data-field="player" value="' + country.id + '"' + (setupState.playerCountryId === country.id ? " checked" : "") + (setupState.role === "player" ? "" : " disabled") + '><span><strong>' + esc(country.name) + '</strong><br><span class="faint">' + esc(faction.name) + " · " + esc(country.profile) + " · clock fallback</span></span>" + select + doctrineSelect + "</label>";
     }).join("");
     const strategistOptions = era.countries.map(function (country) {
       return '<option value="' + country.id + '"' + (setupState.strategistCountryId === country.id ? " selected" : "") + ">" + esc(country.name) + "</option>";
@@ -1145,7 +1194,7 @@
       return '<option value="' + index + '"' + (index === startSeason ? " selected" : "") + ">" + name + "</option>";
     }).join("");
     return '<div class="setup"><header class="setup-bar"><div class="brand">' + mark() + "<div><h1>FAULTLINES</h1><p>A world at war, on the table.</p></div></div></header>" +
-      "<p class=\"lede\">Choose an era, a mode, and a seat. The first scenario is ready to play. The other two use the same rules with their own countries and politics.</p>" +
+      "<p class=\"lede\">Choose an era, a mode, and a seat. Five scenarios share the rules. Each has its own countries, factions, and opening politics.</p>" +
       (ui.notice ? '<p class="notice">' + esc(ui.notice) + "</p>" : "") +
       (ui.resumeOk ? '<p><button class="btn primary" data-act="resume">Resume saved campaign</button></p>' : "") +
       (ui.resumeError ? '<p class="notice">' + esc(ui.resumeError) + "</p>" : "") +
@@ -1154,7 +1203,7 @@
         '<label class="field">Year<select data-field="start-year">' + yearOptions + "</select></label></div>" +
         '<p class="faint">The campaign opens on ' + seasons[startSeason] + " " + startYear + ", before the first order. The countries and politics stay those of " + esc(era.name) + ". The horizon is still " + endYear + ".</p>") +
       card("Mode", '<div class="choice-grid two">' +
-        choice("mode", "turn", "Turn-based", "Countries act in order. You end your turn. A local play clock can pass, execute staged orders, or hand the rest to AI.", setupState.mode === "turn") +
+        choice("mode", "turn", "Turn-based", "Countries act in order through six phases. A local-only timer can pass, execute staged orders, or hand the rest to AI.", setupState.mode === "turn") +
         choice("mode", "timeline", "Timeline", "AI acts on ticks while you watch. Pause to give orders. Speed is 1×, 2×, 4×, or 8×, separate from the play clock.", setupState.mode === "timeline") +
         "</div>") +
       card("Seat", '<div class="choice-grid">' +
@@ -1171,7 +1220,7 @@
         '<label class="field">AI risk ' + setupState.risk + '<input type="range" min="0" max="100" data-field="risk" value="' + setupState.risk + '"></label>' +
         '<p class="faint">Risk changes how thin a chance the AI will accept. Dice stay the only hidden numbers, and they are shown.</p>' +
         (setupState.mode === "turn"
-          ? '<label class="checks"><input type="checkbox" data-field="clock"' + (setupState.clockEnabled ? " checked" : "") + "> Local play clock</label>" +
+          ? '<label class="checks"><input type="checkbox" data-field="clock"' + (setupState.clockEnabled ? " checked" : "") + "> Local-only timer</label>" +
             '<label class="field">Time for a human turn<select data-field="clock-seconds">' + (rules.CLOCK_CHOICES || rules.CLOCK_SECONDS.map(function (n) { return { seconds: n, label: String(n) }; })).map(function (choice) {
               return '<option value="' + choice.seconds + '"' + (Number(setupState.clockSeconds) === choice.seconds ? " selected" : "") + ">" + esc(choice.label) + "</option>";
             }).join("") + "</select></label>" +
@@ -1196,15 +1245,17 @@
       "<h3>Map</h3><p>The drawing is Natural Earth 1:10m coastlines and modern country borders, which are in the public domain. Sixteen theatre colours sit on that map. They are the spaces the rules use. Zoom and pan do not change adjacency, supply, or combat.</p>" +
       "<h3>Display</h3><p>The bar under the map stays off the board. One draws one model of each unit type present. Many draws up to three of that type. Names switch from a short label to the theatre name as you zoom in, then give way to city labels. Sea lanes, the grid, and the exploration sites can be hidden. Side and Top change the piece view. Display does not change the stacks.</p>" +
       "<h3>Position</h3><p>The top of the table shows industry, influence, and strength for the country on the clock. The side lists quick moves for the selected theatre and the notes from this turn. Position, the other countries, and diplomacy stay one step further down. Industry pays for new units and fortify. Influence pays for allegiance and opening hostilities. A theatre out of supply is listed and adds nothing to income.</p>" +
-      "<h3>Resources</h3><ul><li>Industry is collected from supplied territories at the start of a turn, or each spring in timeline mode. The stockpile caps at 12.</li><li>Each unit has its own industry cost. Infantry is 2. A new unit is placed on a supplied theatre you own. Ships need a coast.</li><li>Fortify costs 3 industry and adds 1 defence, to a maximum of 3.</li><li>Influence rises by 1 at the same time, to a maximum of 6. Allegiance costs 2. Opening hostilities costs 1.</li></ul>" +
+      "<h3>Turn</h3><p>A turn has six phases: purchase and repair, combat movement, resolve combat, non-combat movement, place units, then collect income and hand off. Only the orders for the current phase are legal. You advance with Next phase. The queued list names the country that issued each order.</p>" +
+      "<h3>Resources</h3><ul><li>Each country opens with one income. Later income is collected in the collect phase, or each spring in timeline mode. The stockpile caps at 12.</li><li>Buying a unit spends industry in the purchase phase. It arrives in the place phase, on a supplied theatre you own. Ships need a coast.</li><li>Fortify costs 3 industry and adds 1 defence, to a maximum of 3.</li><li>Influence rises by 1 when income is collected, to a maximum of 6. Allegiance costs 2. Opening hostilities costs 1.</li></ul>" +
       "<h3>Supply</h3><p>A territory is in supply when you can trace a path of your own territories, including sea lanes, back to your capital. Out of supply, it produces nothing, cannot be reinforced, and cannot attack. Its defence rolls take −1. If the capital falls, the country is conquered and its other territories transfer.</p>" +
-      "<h3>Movement and war</h3><p>Each order moves or attacks with the units you choose. Land units use land borders, ships use sea lanes, and aircraft can use either. A unit can cross as many theatres as its movement allows, and the theatres in between must be yours, except aircraft. One order leaves each origin each turn. Attacks require open hostilities. Same-faction countries are allies and cannot attack one another. A neighbour at relation 0, including the 1939 German–Soviet pact, is not a legal target until someone opens hostilities. Declaring against a non-aligned country from a war faction brings that country into the opposing alliance.</p>" +
-      "<h3>Combat</h3><p>A battle continues in rounds until one side is eliminated or the attacker retreats. Each unit rolls one D6 and hits on that roll or less, using its own attack or defence. Modifiers, the same for a human and the AI, are the era attack bonus, the mass-commitment bonus, fortification times the era fort factor, the capital bonus, a base, and −1 when the defender is out of supply. The total needed to hit is never above 6, and a value below 1 cannot hit. The owner of the damaged units chooses which units are lost. An AI country, an inactive seat, and auto-resolve remove the weakest unit first: lowest strength, then lowest cost. If both sides remain, the attacker may continue, auto-resolve, or retreat. A retreat destination must be a theatre the attacker owns, and every surviving unit must have a legal route there from the battle. Auto-resolve and the AI keep fighting while their remaining strength is at least the defender's, for at most 8 rounds, then retreat by the shortest legal route, preferring the theatre they left. They never retreat on an illegal route. If no retreat exists after that, the attackers are lost. Occupation happens only when the defenders are gone, and only the surviving attackers move in.</p>" +
-      "<h3>Diplomacy</h3><p>Persuasion = 2 + relation + one D6 + 1 if your profile is diplomatic. Resistance = loyalty + one D6 + a strength advantage up to 3. Higher persuasion changes allegiance and rebuilds that country's relations. A tie refuses. The influence is spent either way.</p>" +
+      "<h3>Movement and war</h3><p>Each unit can move once. Moving one unit does not lock the others in that theatre. Land units use land borders. Ships use sea lanes and cannot attack or occupy a land theatre alone. A transport can carry two land units onto a coastal theatre. Aircraft can use land or sea and can fight over land, but they cannot take a land theatre alone. The order list shows each legal destination, the path, and the movement cost. Attacks require open hostilities. Same-faction countries are allies and cannot attack one another.</p>" +
+      "<h3>Combat</h3><p>A battle continues in rounds until one side is eliminated or the attacker retreats. Each round shows the rolls, hits, casualties, and the units still fighting. Each unit rolls one D6 and hits on that roll or less, using its own attack or defence. The owner of the damaged units chooses which units are lost. An AI country, an inactive seat, and auto-resolve remove the weakest unit first: lowest strength, then lowest cost. If both sides remain, the attacker may continue, auto-resolve, or retreat to a legal destination. Occupation happens only when the defenders are gone, and only surviving land units take the theatre. Ships and aircraft do not take it alone.</p>" +
+      "<h3>Diplomacy</h3><p>Persuasion = 2 + relation + one D6 + 1 if your profile is diplomatic. Resistance = loyalty + one D6 + a strength advantage up to 3. Leaving a war alliance adds 2 resistance. Higher persuasion changes allegiance and rebuilds that country's relations. A tie refuses. The influence is spent either way.</p>" +
       "<h3>Modes</h3><p>Turn mode walks the country order. Timeline mode lets each AI country take one action per tick, then advances the season. Four seasons make a year. The speeds 1×, 2×, 4×, and 8× change only the wait between ticks. The play clock is a separate countdown. You can always pause a timeline.</p>" +
       "<p>Before the campaign starts, choose the season and year. The choice has to sit inside the era. A summer opening in timeline mode does not pay that year's spring income again. The play clock, from 30 seconds to a week, is separate. Two human seats can veto an expiry: that country then gives no orders, and a defence die is still rolled if it is attacked.</p>" +
-      "<h3>Eras</h3><p>1914, 1939, and 2045 are separate scenarios. Starting the next era does not pretend the armies carried over. It keeps the chronicle, seat, mode, presentation, and AI settings. If your faction held the most territories, your heir starts with 1 extra influence. Everything else is the new scenario.</p>" +
-      "<h3>AI</h3><p>Each country has a profile: defensive, expansionist, industrial, diplomatic, or opportunistic. It reinforces, moves, attacks, fortifies, or negotiates only through legal orders. Risk, set at the start, widens what it will attempt. A strategist's advice is accepted on a die of 1–3, adapted on 4, and ignored on 5–6.</p>" +
+      "<h3>Eras</h3><p>1914, 1939, the Cold War from 1947, the fictional 2020 Strait Crisis, and 2045 are separate scenarios. The 2020 war and its alignments are alternate history, not a record of a real 2020 war. Starting the next era does not pretend the armies carried over. It keeps the chronicle, seat, mode, presentation, and AI settings.</p>" +
+      "<h3>Victory</h3><p>Taking a capital conquers that country. Its other theatres transfer. Two checks then run. If more than one faction is marked at war and only one of them still has a country in the field, that alliance wins. A faction that controls 12 of the 16 theatres also wins, whether the theatres were captured or changed allegiance.</p><p>1914: Entente and the Central Powers start at war. 1939: Europe, the United States, the Axis, and the Comintern start at war. 2020, a fictional alternate history: the Northern Compact and the Meridian Compact start at war. 2045: the Atlantic Accord and the Meridian Pact start at war. 1947: nobody starts at war, so the alliance-elimination check does not apply. A Cold War campaign is decided by holding 12 theatres, usually through allegiance. Opening hostilities is a choice in that era, not the opening state.</p>" +
+      "<h3>AI</h3><p>Each country has a profile: defensive, expansionist, industrial, diplomatic, or opportunistic. A human seat also has a fallback doctrine: Defensive, Balanced, Diplomatic, or Expansionist. Defensive is the default. It protects the capital and supplied territory, avoids new wars, and spends unspent industry on defence. If the local timer hands the turn to AI, that doctrine plays the rest of the turn and each order is logged as timeout takeover. A banner names the country, the doctrine, and that the timer is local to this browser. You have the seat again on the next turn. In a war era, an owned transport sails to a friendly coast that already has land, and that land can embark on the next combat move.</p>" +
       '<button class="btn" data-act="close-modal">Close</button></div>';
   }
 

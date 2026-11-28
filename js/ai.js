@@ -70,6 +70,7 @@
 
   function threshold(profile) {
     if (profile === "defensive") return 1.45;
+    if (profile === "balanced") return 1.28;
     if (profile === "expansionist") return 1.02;
     if (profile === "opportunistic") return 1.15;
     if (profile === "diplomatic") return 1.35;
@@ -85,21 +86,128 @@
     return territory.forces;
   }
 
+  function landIn(bag) {
+    return (bag && bag.infantry | 0) + (bag && bag.artillery | 0) + (bag && bag.armour | 0);
+  }
+
+  function onlyLand(bag, seats) {
+    const send = {};
+    let left = seats;
+    ["infantry", "artillery", "armour"].forEach(function (id) {
+      const n = Math.min((bag && bag[id]) | 0, left);
+      if (n > 0) {
+        send[id] = n;
+        left -= n;
+      }
+    });
+    return send;
+  }
+
+  function attackSelection(state, territory, country, toId, profile, need, defence) {
+    const keep = territory.id === country.capital ? 2 : 1;
+    let selection = rules.draftSelection(state, territory.id, toId, keep);
+    const aggressive = profile === "expansionist" || profile === "opportunistic";
+    if (aggressive && rules.unitStrength(selection) / Math.max(1, defence) + 0.001 < need) {
+      const committed = rules.draftSelection(state, territory.id, toId, 0);
+      if (rules.unitStrength(committed) > rules.unitStrength(selection)) selection = committed;
+    }
+    return selection;
+  }
+
+  function defenceOf(state, territory) {
+    const factor = state.combatRules.fortFactor == null ? 1 : state.combatRules.fortFactor;
+    return territory.forces + Math.floor(territory.defence * factor);
+  }
+
+  function embarkPlans(state, countryId) {
+    if ((state.phase || "") !== "noncombat") return [];
+    const country = state.countries[countryId];
+    const faction = rules.factionById(state, country.factionId);
+    if (!faction || !faction.war) return [];
+    const plans = [];
+    rules.ownedTerritories(state, countryId).forEach(function (from) {
+      if ((from.units.transport | 0) < 1 || landIn(from.units) > 0) return;
+      const board = rules.destinations(state, from.id);
+      board.legal.forEach(function (option) {
+        if (option.kind !== "move") return;
+        const dest = state.territories[option.toId];
+        if (!dest || landIn(dest.units) < 1 || !rules.sites.coastal(dest.id)) return;
+        if (!rules.seaReach(state, dest.id, countryId)) return;
+        const ships = Math.min(from.units.transport | 0, (option.units && option.units.transport) | 0);
+        if (ships < 1) return;
+        const action = {
+          type: "move",
+          countryId: countryId,
+          fromId: from.id,
+          toId: dest.id,
+          selection: { transport: ships }
+        };
+        if (!rules.legalAction(state, action).ok) return;
+        plans.push({
+          score: 34 + Math.min(8, landIn(dest.units)),
+          action: action,
+          blurb: country.name + " sails a transport to " + dest.name + " to embark the land units already there."
+        });
+      });
+    });
+    rules.ownedTerritories(state, countryId).forEach(function (from) {
+      if (landIn(from.units) < 1) return;
+      if ((from.units.transport | 0) > 0 && rules.sites.coastal(from.id)) return;
+      const board = rules.destinations(state, from.id);
+      board.legal.forEach(function (option) {
+        if (option.kind !== "move") return;
+        const dest = state.territories[option.toId];
+        if (!dest || (dest.units.transport | 0) < 1 || !rules.sites.coastal(dest.id)) return;
+        if (landIn(dest.units) > 0) return;
+        if (!rules.seaReach(state, dest.id, countryId)) return;
+        const drafted = rules.draftSelection(state, from.id, dest.id, from.id === country.capital ? 1 : 0);
+        const selection = onlyLand(drafted, (dest.units.transport | 0) * 2);
+        if (rules.unitStrength(selection) < 1) return;
+        const action = {
+          type: "move",
+          countryId: countryId,
+          fromId: from.id,
+          toId: dest.id,
+          selection: selection
+        };
+        if (!rules.legalAction(state, action).ok) return;
+        plans.push({
+          score: 33,
+          action: action,
+          blurb: country.name + " marches land units to the transport at " + dest.name + "."
+        });
+      });
+    });
+    return plans;
+  }
+
   function chooseAction(state, countryId, profile) {
     const country = state.countries[countryId];
     const risk = state.settings.risk || 0;
     const need = threshold(profile) - (risk / 100) * 0.4;
     const floor = 26 - risk * 0.12;
     const candidates = [];
+    const phase = state.phase || "purchase";
+    if (phase === "combat" || phase === "collect") {
+      return { type: "advancePhase", countryId: countryId, blurb: country.name + " advances the phase." };
+    }
 
     rules.ownedTerritories(state, countryId).forEach(function (territory) {
-      if (state.spent[territory.id] || territory.forces < 1) return;
+      if (territory.forces < 1) return;
+      if (phase === "purchase" || phase === "mobilize") return;
       const board = rules.destinations(state, territory.id);
       board.legal.forEach(function (option) {
         const dest = state.territories[option.toId];
-        const selection = rules.draftSelection(state, territory.id, option.toId, territory.id === country.capital ? 2 : 1);
+        if (phase === "combatMove" && option.kind !== "attack") return;
+        if (phase === "noncombat" && option.kind !== "move") return;
+        const defender = option.kind === "attack" ? state.countries[dest.ownerId] : null;
+        const defence = defender ? defenceOf(state, dest) : 0;
+        const selection = option.kind === "attack"
+          ? attackSelection(state, territory, country, option.toId, profile, need, defence)
+          : rules.draftSelection(state, territory.id, option.toId, territory.id === country.capital ? 2 : 1);
         const amount = rules.unitStrength(selection);
         if (amount < 1) return;
+        if (option.kind === "attack" && landIn(selection) < 1) return;
         if (option.kind === "move") {
           const gain = threat(state, dest.id) - threat(state, territory.id);
           const distant = option.cost > 1 && gain > 0 && dest.strategic >= 7;
@@ -113,9 +221,7 @@
           });
           return;
         }
-        const defender = state.countries[dest.ownerId];
         if (!defender || defender.eliminated) return;
-        const defence = dest.forces + Math.floor(dest.defence * (state.combatRules.fortFactor == null ? 1 : state.combatRules.fortFactor));
         const ratio = amount / Math.max(1, defence);
         let attackScore = dest.strategic * 4 + (amount - defence) * 7 - option.cost;
         if (defender.capital === dest.id) attackScore += 22;
@@ -124,7 +230,7 @@
         if (profile === "defensive") attackScore -= 4;
         if (!rules.hostile(state, countryId, defender.id)) {
           const opening = { type: "openHostilities", countryId: countryId, targetCountryId: defender.id };
-          if (profile === "diplomatic") return;
+          if (profile === "diplomatic" || profile === "defensive" || profile === "balanced") return;
           if (option.cost > 1) return;
           if (ratio < need || attackScore < floor) return;
           if (!rules.legalAction(state, opening).ok) return;
@@ -145,9 +251,40 @@
           blurb: country.name + " (" + profile + ") attacks " + dest.name + " from " + territory.name + " with " + amount + " along " + option.cost + " theatres."
         });
       });
+      if (phase === "combatMove" && (profile === "expansionist" || profile === "opportunistic")) {
+        const actorFaction = rules.factionById(state, country.factionId);
+        if (actorFaction && actorFaction.war) {
+          board.blocked.forEach(function (option) {
+            if (option.kind !== "closed" || !option.routes || option.cost > 2) return;
+            const dest = state.territories[option.toId];
+            const holder = dest && state.countries[dest.ownerId];
+            if (!dest || !holder || holder.eliminated || holder.id === countryId) return;
+            const defence = defenceOf(state, dest);
+            const selection = attackSelection(state, territory, country, option.toId, profile, need, defence);
+            const amount = rules.unitStrength(selection);
+            if (landIn(selection) < 1) return;
+            const ratio = amount / Math.max(1, defence);
+            let attackScore = dest.strategic * 4 + (amount - defence) * 7 - option.cost;
+            if (holder.capital === dest.id) attackScore += 22;
+            if (profile === "expansionist") attackScore += 8;
+            if (ratio + 0.001 < need || attackScore < floor) return;
+            const opening = { type: "openHostilities", countryId: countryId, targetCountryId: holder.id };
+            if (!rules.legalAction(state, opening).ok) return;
+            candidates.push({
+              score: attackScore - 6,
+              action: opening,
+              blurb: country.name + " (" + profile + ") opens hostilities with " + holder.name + " before landing on " + dest.name + "."
+            });
+          });
+        }
+      }
     });
 
-    if (country.industry >= 2) {
+    embarkPlans(state, countryId).forEach(function (plan) {
+      candidates.push(plan);
+    });
+
+    if ((phase === "purchase" || phase === "simulation" || phase === "orders") && country.industry >= 2) {
       let best = null;
       let bestScore = 0;
       rules.ownedTerritories(state, countryId).forEach(function (territory) {
@@ -172,9 +309,31 @@
           });
         }
       }
+      const owned = rules.ownedTerritories(state, countryId);
+      const holding = (state.purchased && state.purchased[countryId]) || {};
+      const hasTransport = (holding.transport | 0) > 0 || owned.some(function (territory) { return (territory.units.transport | 0) > 0; });
+      const actorFaction = rules.factionById(state, country.factionId);
+      if (!hasTransport && country.industry >= 4 && actorFaction && actorFaction.war) {
+        const coasts = owned.filter(function (territory) {
+          return rules.inSupply(state, territory.id) && rules.sites.coastal(territory.id);
+        });
+        const laden = coasts.filter(function (territory) { return landIn(territory.units) > 0; })[0];
+        const coast = laden || coasts[0];
+        const aggressive = profile === "expansionist" || profile === "opportunistic";
+        if (coast && (laden || aggressive)) {
+          const action = { type: "reinforce", countryId: countryId, territoryId: coast.id, unitId: "transport", amount: 1 };
+          if (rules.legalAction(state, action).ok) {
+            candidates.push({
+              score: laden ? 38 : 30,
+              action: action,
+              blurb: country.name + " buys a transport so the land units already in the field can cross to a hostile coast."
+            });
+          }
+        }
+      }
     }
 
-    if (country.industry >= 3) {
+    if ((phase === "purchase" || phase === "simulation" || phase === "orders") && country.industry >= 3) {
       rules.ownedTerritories(state, countryId).forEach(function (territory) {
         if (territory.defence >= 2 || !rules.inSupply(state, territory.id)) return;
         const pressure = threat(state, territory.id);
@@ -192,7 +351,7 @@
       });
     }
 
-    if (country.influence >= 2 && (profile === "diplomatic" || profile === "opportunistic" || country.influence >= 5)) {
+    if ((phase === "purchase" || phase === "simulation" || phase === "orders") && country.influence >= 2 && (profile === "diplomatic" || profile === "balanced" || profile === "opportunistic" || country.influence >= 5)) {
       Object.keys(state.countries).forEach(function (otherId) {
         const other = state.countries[otherId];
         if (!other || other.eliminated || otherId === countryId || other.factionId === country.factionId) return;
@@ -238,19 +397,26 @@
       return state;
     }
     const profile = consult(state, countryId, rng);
-    for (let step = 0; step < 6; step += 1) {
+    let steps = 0;
+    while (steps < 28 && state.activeCountryId === countryId && !state.winner) {
+      steps += 1;
+      if (state.engagement) {
+        rules.applyAction(state, { type: "autoResolve", countryId: countryId }, rng, { fromAi: true });
+        continue;
+      }
       const action = chooseAction(state, countryId, profile);
-      if (!action || action.type === "endTurn") {
-        if (action && action.blurb) rules.pushLog(state, { kind: "ai", text: action.blurb });
-        break;
+      if (!action || action.type === "endTurn" || action.type === "advancePhase") {
+        const advanced = rules.applyAction(state, { type: "advancePhase", countryId: countryId }, rng, { fromAi: true });
+        if (!advanced.ok || state.activeCountryId !== countryId) break;
+        continue;
       }
       const result = rules.applyAction(state, action, rng, { fromAi: true });
       if (!result.ok) {
-        rules.pushLog(state, { kind: "ai", text: country.name + " stands down. " + result.reason });
-        break;
+        const advanced = rules.applyAction(state, { type: "advancePhase", countryId: countryId }, rng, { fromAi: true });
+        if (!advanced.ok || state.activeCountryId !== countryId) break;
       }
     }
-    rules.advanceTurn(state);
+    if (state.activeCountryId === countryId && !state.winner) rules.advanceTurn(state);
     return state;
   }
 

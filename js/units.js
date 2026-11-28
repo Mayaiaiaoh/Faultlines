@@ -222,6 +222,19 @@
         kept -= spec.strength;
       }
     });
+    if ((send.transport || 0) > 0 && sites.coastal(toId) && routePath(fromId, toId, "transport", isFriendly)) {
+      let seats = send.transport * 2;
+      weakestFirst().forEach(function (spec) {
+        if (spec.domain !== "land") return;
+        while (seats > 0 && (home[spec.id] || 0) > 0 && kept - spec.strength >= keepStrength) {
+          home[spec.id] -= 1;
+          if (!home[spec.id]) delete home[spec.id];
+          send[spec.id] = (send[spec.id] || 0) + 1;
+          kept -= spec.strength;
+          seats -= 1;
+        }
+      });
+    }
     return send;
   }
 

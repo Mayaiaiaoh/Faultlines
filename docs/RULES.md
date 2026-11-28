@@ -39,7 +39,24 @@ Attacks require hostility. Countries in the same faction are allies and cannot a
 
 Opening hostilities against a non-aligned country, when you belong to a war faction, brings that country into the opposing war faction. The confirm text says which one.
 
-Taking a capital conquers that country. Its other territories transfer to the conqueror with a small garrison. The faction that is the last war alliance still standing wins, and so does a faction that controls 12 of 16 territories. You can continue after the banner.
+Taking a capital conquers that country. Its other territories transfer to the conqueror with a small garrison. You can continue after the victory banner.
+
+## Victory
+
+Two checks run after every resolved order. They use the faction flags of the era that is on the table.
+
+- Last alliance. If more than one faction is marked at war, and only one of those factions still has a country in the field, that faction wins.
+- Territory. A faction that controls 12 of the 16 theatres wins. Captures and allegiance changes both count. Exploration grounds do not.
+
+| Era | Factions at war at the start | How a campaign ends |
+| --- | --- | --- |
+| 1914 Powder Keg | Entente, Central Powers | Conquer the other war alliance, or hold 12 theatres. Non-aligned countries are not a war alliance. |
+| 1939 Fracture | Europe, United States, Axis, Comintern | Same two checks. Four alliances start at war, so removing one does not end the campaign while another enemy alliance remains. |
+| 1947 Cold War | None | Nobody starts at war, so the last-alliance check does not apply. The campaign is decided by holding 12 theatres. Allegiance is the ordinary way to get there. Opening hostilities is a choice, not the opening state. |
+| 2020 Strait Crisis | Northern Compact, Meridian Compact | Same two checks. The war and the alignments are fictional alternate history, not a record of a real war in 2020. |
+| 2045 Lattice War | Atlantic Accord, Meridian Pact | Same two checks. |
+
+A quick victory is possible when one side already has a real advantage. One exchange does not, by itself, award the 12 theatres.
 
 ## Combat
 
@@ -58,7 +75,7 @@ Modifiers:
 
 The owner of the units that were hit chooses which units to remove, one unit per hit. An AI country, an inactive human seat, and auto-resolve use one policy: remove the weakest unit first, lowest strength, then lowest cost. Counted units of the same type are interchangeable.
 
-If the attackers are eliminated, the defender holds. If the defenders are eliminated, the surviving attackers occupy. The territory is not occupied while any defender remains.
+If the attackers are eliminated, the defender holds. If the defenders are eliminated, surviving land units occupy. Ships and aircraft cannot take a land theatre alone. The territory is not occupied while any defender remains.
 
 If both sides remain, the attacker chooses Continue, Retreat, or Auto-resolve. A retreat destination must belong to the attacker, and every surviving unit must have a legal route from the battle to it. The units are not sent home unless that route is legal.
 
@@ -70,13 +87,17 @@ The battle record lists the round, each roll, each hit, the chosen losses, and t
 
 Land units use land borders. Ships use sea lanes. Aircraft may use either. A unit may cross as many theatres as its movement stat, and every theatre in between must belong to the mover, except aircraft, which may fly over. The order list is built from those routes. It shows each legal destination, whether the move is combat or non-combat, the movement cost, the units, and the path. A destination that looks reachable but is not gets the reason: the wrong domain, a theatre the unit cannot enter, a route longer than its movement, or hostilities that are still closed.
 
-One order leaves each origin each turn. Attacks require open hostilities. Same-faction countries are allies and cannot attack one another.
+Each unit moves once. Moving one unit does not lock the others in that theatre. A transport can carry two land units onto a coast. Ships cannot attack or occupy a land theatre on their own. Attacks require open hostilities. Same-faction countries are allies and cannot attack one another.
+
+## Turn
+
+Purchase and repair, combat movement, resolve combat, non-combat movement, place purchased units, then collect income and hand off. Only the current phase's orders are legal, and the phase advances only when you say so. The queue names the country that issued each order. Each country opens with one income. Later income arrives in the collect phase.
 
 ## Diplomacy
 
 Persuasion = 2 + relation + one D6 + 1 if the proposer's profile is diplomatic.
 
-Resistance = loyalty + one D6 + a strength advantage of at most 3.
+Resistance = loyalty + one D6 + a strength advantage of at most 3. Leaving a war alliance adds 2.
 
 Persuasion must be greater than resistance. A tie refuses. Influence is spent either way. On success, that country's relations are rebuilt from the new faction: allies at 2, opposing war factions at −2, everyone else at 0.
 
@@ -88,7 +109,9 @@ The local play clock, if the host enables it, is a deadline on each human turn. 
 
 - auto-pass, and staged orders are dropped
 - execute staged orders, then pass
-- hand the rest of the turn to that country's AI profile
+- hand the rest of the turn to AI, using that country's fallback doctrine (Defensive, Balanced, Diplomatic, or Expansionist; Defensive is the default)
+
+The timer is local to this browser. It is not an online server clock and it is not a multiplayer room. A timeout takeover logs each order as timeout takeover. A banner names the country, the fallback doctrine, and why the seat changed. The seat returns on that country's next turn, and the banner says so.
 
 A two-seat veto does not give more time. The timed-out country stays in the war and is marked inactive. Income already collected stands, and later turns still collect, but that seat gives no orders. If it is attacked, the defence die is still rolled. Restore puts the seat back on its next turn. The deadline is a time of day, so closing the table does not reset a week. Timeline mode does not use this clock.
 
@@ -100,14 +123,18 @@ Profiles are defensive, expansionist, industrial, diplomatic, and opportunistic.
 
 A strategist does not move forces. On that country's turn the AI rolls one D6: 1–3 accept the recommended profile, 4 adapt between the two, 5–6 ignore it. The roll is logged.
 
+In an era that starts at war, an empty transport sails to a friendly coast that already has land, and land marches to an empty transport on a coast it can reach. The next combat move can load two land units per transport and land them. A second transport is bought only when the country has none. The Cold War does not use that embark plan, because its factions are not at war.
+
 Dormant countries do not earn, spend, or act. Turning AI off at setup makes the other countries dormant.
 
 ## Eras
 
 | Era | Name | War factions | Marked years |
-| --- | --- | --- | --- |
+| --- | --- | --- | --- | --- |
 | 1914 | The Powder Keg | Entente, Central Powers | 1914–1918 |
-| 1939 | The Fracture | Allies, Axis, Comintern | 1939–1945 |
+| 1939 | The Fracture | Europe, United States, Axis, Comintern | 1939–1945 |
+| 1947 | The Cold War | None. Blocs are not at war | 1947–1962 |
+| 2020 | The Strait Crisis | Northern Compact, Meridian Compact. Fictional alternate history | 2020–2026 |
 | 2045 | The Lattice War | Atlantic Accord, Meridian Pact | 2045–2052 |
 
 Reaching the horizon shows a notice. It does not swap the scenario.
