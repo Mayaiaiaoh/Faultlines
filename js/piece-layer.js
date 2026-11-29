@@ -209,7 +209,7 @@
     const rules = g.FLRules;
     const viewer = rules.viewerFor ? rules.viewerFor(state, ui) : rules.viewerOf(state);
     const many = ui && ui.display && ui.display.pieces === "many";
-    const tilt = ui && ui.display && typeof ui.display.tilt === "number" ? ui.display.tilt : 0.58;
+    const tilt = ui && ui.display && typeof ui.display.tilt === "number" ? ui.display.tilt : 0.22;
     const origin = screenOf(svg, 0, 0);
     const step = screenOf(svg, 100, 0);
     if (!origin || !step) return;

@@ -565,6 +565,8 @@
       const on = !!display[key];
       return '<button type="button" class="btn' + (on ? " on" : "") + '" data-act="display-toggle" data-key="' + key + '" aria-pressed="' + (on ? "true" : "false") + '">' + label + "</button>";
     }
+    const tilt = ui && ui.display && typeof ui.display.tilt === "number" ? ui.display.tilt : 0.22;
+    const top = tilt >= 0.9;
     return '<div class="display-bar" role="toolbar" aria-label="Display">' +
       '<span class="display-label">Pieces</span>' +
       pieceButton("single", "One") +
@@ -575,10 +577,12 @@
       toggleButton("grid", "Grid") +
       toggleButton("sites", "Sites") +
       toggleButton("camera", "Camera") +
-      '<span class="display-label">Model</span>' +
-      '<button type="button" class="btn" data-act="tilt" data-tilt="0.5">Side</button>' +
-      '<button type="button" class="btn" data-act="tilt" data-tilt="1.05">Top</button>' +
-      "</div>";
+      '<div class="model-view" role="group" aria-label="Model view">' +
+      '<span class="display-label">Model view</span>' +
+      '<span class="segment">' +
+      '<button type="button" class="btn' + (top ? "" : " on") + '" data-act="tilt" data-tilt="side" aria-pressed="' + (top ? "false" : "true") + '">Side</button>' +
+      '<button type="button" class="btn' + (top ? " on" : "") + '" data-act="tilt" data-tilt="top" aria-pressed="' + (top ? "true" : "false") + '">Top</button>' +
+      "</span></div></div>";
   }
 
   function unitsCount(bag) {
@@ -1442,8 +1446,14 @@
     status += '<p class="turn-who"><strong>' + esc(active.name) + "</strong></p>";
     status += '<p class="turn-phase">' + esc(rules.phaseLabel(phaseNow)) + " · " + (phaseIndex + 1) + " of " + (rules.PHASES || []).length + "</p>";
     status += '<p class="turn-when">' + esc(state.seasons[state.season] || "Spring") + " " + state.year + "</p>";
-    if (own && purse) status += '<p class="turn-purse">Industry ' + actor.industry + " · reserved " + purse.reserved.industry + " · unspent " + Math.max(0, purse.industry) + " · influence " + actor.influence + "</p>";
+    if (own && purse) {
+      let purseLine = "Industry " + actor.industry;
+      if (purse.reserved.industry) purseLine += " · reserved " + purse.reserved.industry;
+      purseLine += " · unspent " + Math.max(0, purse.industry) + " · influence " + actor.influence;
+      status += '<p class="turn-purse">' + purseLine + "</p>";
+    }
     status += '<div class="turn-clock">' + clockControl(state, ui) + "</div></div>";
+    const ordering = phaseNow === "combatMove" || phaseNow === "noncombat" || (phaseNow === "combat" && !state.engagement);
     let units = "";
     let reason = "";
     if (motion && selected && selected.ownerId === actor.id) {
@@ -1453,7 +1463,7 @@
         if (phaseNow === "combatMove" || phaseNow === "combat") return option.kind === "attack";
         return false;
       });
-      if (readyIds.length) {
+      if (ordering && readyIds.length) {
         units += '<div class="turn-units" aria-label="Units for this order">';
         readyIds.forEach(function (id) {
           const spec = specById(id);
@@ -1468,7 +1478,7 @@
         });
         units += '<label class="turn-dest">Destination<select data-field="dest">' + select + "</select></label></div>";
       }
-      if (motion.onlySea) units += '<p class="turn-note">This force is only ships. Ships follow sea lanes. They cannot move inland, and they cannot take a land theatre on their own.</p>';
+      if (ordering && motion.onlySea) units += '<p class="turn-note">This force is only ships. Ships follow sea lanes. They cannot move inland, and they cannot take a land theatre on their own.</p>';
       if (!options.length && phaseNow === "noncombat") reason = "No friendly destination from this theatre.";
       else if (phaseNow === "noncombat" && !options.some(function (option) { return option.toId === ui.destId; })) reason = "Choose a destination.";
       else if (phaseNow === "noncombat") reason = motion.moveLegal.ok ? "" : motion.moveLegal.reason;
@@ -1509,7 +1519,7 @@
     let strategy = "";
     if (own && actor) {
       const intent = turnIntent(state, ui, actor);
-      strategy = '<div class="turn-strategy" role="group" aria-label="Turn strategy">';
+      strategy = '<div class="turn-strategy" role="group" aria-label="Turn strategy"><span class="turn-label">Strategy</span>';
       [["defensive", "Defensive"], ["balanced", "Balanced"], ["offensive", "Offensive"]].forEach(function (choice) {
         strategy += '<button type="button" class="btn' + (intent === choice[0] ? " on" : "") + '" data-act="strategy" data-strategy="' + choice[0] + '" aria-pressed="' + (intent === choice[0] ? "true" : "false") + '">' + choice[1] + "</button>";
       });
@@ -1523,8 +1533,9 @@
       }).join("") + "</div>";
     }
     const humanRoll = waitingRoll ? '<p class="command-kicker">Human roll</p>' : "";
-    return '<section class="turn-bar" aria-label="Turn actions">' + status + units + actions +
-      (reason ? '<p class="turn-reason">' + esc(reason) + "</p>" : "") + strategy + queue + humanRoll + "</section>";
+    return '<section class="turn-bar" aria-label="Turn actions">' + status + units +
+      '<div class="turn-main">' + actions + strategy + "</div>" +
+      (reason ? '<p class="turn-reason">' + esc(reason) + "</p>" : "") + queue + humanRoll + "</section>";
   }
 
   function ordersCard(state, ui, actor) {
@@ -1848,9 +1859,9 @@
       ? '<p class="notice">Hotseat. Pass this machine to ' + esc(actor.name) + ".</p>" : "";
     const takeover = "";
     const html = '<div class="shell">' +
-      '<header class="topbar"><div class="brand">' + mark() + "<div><h1>FAULTLINES</h1><p>" + (anime ? "2D anime board" : "Strategy board") + "</p></div></div>" +
-      '<div class="top-actions">' +
-      '<button class="btn" data-act="presentation">' + (anime ? "Strategy board" : "2D anime") + "</button>" +
+      '<header class="topbar"><div class="brand">' + mark() + '<div class="brand-copy"><h1>FAULTLINES</h1><p>' + (anime ? "2D anime board" : "Strategy board") + "</p></div></div>" +
+      '<div class="top-actions utility" role="group" aria-label="Game controls">' +
+      '<button class="btn-quiet" data-act="presentation">' + (anime ? "Strategy board" : "2D anime") + "</button>" +
       '<button class="btn-quiet" data-act="new-game">New</button>' +
       '<button class="btn-quiet" data-act="save">Save</button>' +
       '<button class="btn-quiet" data-act="load-open">Load</button>' +
@@ -1984,7 +1995,7 @@
     return '<div class="modal" role="dialog" aria-labelledby="rules-title"><h2 id="rules-title">Rules</h2>' +
       "<p>FAULTLINES keeps treaty visibility. You see your own stacks exactly. An ally shares them. A cordial neighbour shares strength and withholds types. A neighbour you do not share with is an estimate. Anything farther is unknown, until a battle puts the units that actually rolled on the table.</p>" +
       "<h3>Map</h3><p>The drawing is Natural Earth 1:10m coastlines and modern country borders, which are in the public domain. Sixteen theatre colours sit on that map. They are the spaces the rules use. Zoom and pan do not change adjacency, supply, or combat.</p>" +
-      "<h3>Display</h3><p>The bar under the map stays off the board. One draws one model of each unit type present. Many draws up to three of that type. Names switch from a short label to the theatre name as you zoom in, then give way to city labels. Sea lanes, the grid, and the exploration sites can be hidden. Side and Top change the piece view. Display does not change the stacks.</p>" +
+      "<h3>Display</h3><p>The bar under the map stays off the board. One draws one model of each unit type present. Many draws up to three of that type. Names switch from a short label to the theatre name as you zoom in, then give way to city labels. Sea lanes, the grid, and the exploration sites can be hidden. Model view switches between Side and Top. Display does not change the stacks.</p>" +
       "<h3>Position</h3><p>The top of the table shows industry, influence, and strength for the country on the clock. Click a theatre to inspect it without taking its turn. The side lists Move, Attack, and Stage order for the selected theatre, and the notes from this turn. Position, the other countries, and diplomacy stay one step further down. Industry pays for new units and fortify. A quantity change does not spend it; Buy and Stage purchase do. Influence pays for allegiance and opening hostilities. A theatre out of supply is listed and adds nothing to income.</p>" +
       "<h3>Turn</h3><p>A turn has six phases: purchase and repair, combat movement, resolve combat, non-combat movement, place units, then collect income and hand off. Only the orders for the current phase are legal. You advance with Next phase. The queued list names the country that issued each order.</p>" +
       "<h3>Resources</h3><ul><li>Each country opens with one income. Later income is collected in the collect phase, or each spring in timeline mode. The stockpile caps at 12.</li><li>Buying a unit spends industry in the purchase phase. It arrives in the place phase, on a supplied theatre you own. Ships need a coast.</li><li>Research is bought once per track in the same phase. One track adds 1 to attack, one adds 1 to defence, and one adds 1 industry when income is collected. A staged research order reserves its cost.</li><li>Fortify costs 3 industry and adds 1 defence, to a maximum of 3.</li><li>Influence rises by 1 when income is collected, to a maximum of 6. Allegiance costs 2. Opening hostilities costs 1.</li></ul>" +

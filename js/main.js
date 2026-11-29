@@ -56,7 +56,7 @@
     resumeError: "",
     map: { x: 0, y: 0, k: 1 },
     suppressMapClick: false,
-    display: { pieces: "single", names: true, lanes: true, grid: true, sites: true, camera: true, tilt: 0.58 },
+    display: { pieces: "single", names: true, lanes: true, grid: true, sites: true, camera: true, tilt: 0.22 },
     cameraHeld: false,
     frameOnDraw: null,
     casualtyPick: {},
@@ -944,8 +944,7 @@
     } else if (act === "reveal-turn" && state) {
       ui.privacyAck = state.activeCountryId;
     } else if (act === "tilt") {
-      const tilt = Number(node.dataset.tilt);
-      if (tilt === 0.5 || tilt === 1.05) ui.display.tilt = tilt;
+      ui.display.tilt = node.dataset.tilt === "top" ? 1.38 : 0.22;
       saveDisplay();
     } else if (act === "dismiss" && state) {
       ui.hideSeq = Math.max(state.combat && state.combat.seq || 0, state.diplomacy && state.diplomacy.seq || 0);
@@ -1351,9 +1350,9 @@
       ui.display.grid = raw.grid !== false;
       ui.display.sites = raw.sites !== false;
       ui.display.camera = raw.camera !== false;
-      if (raw.tilt === 0.5 || raw.tilt === 0.58 || raw.tilt === 1.05) ui.display.tilt = raw.tilt;
+      if (typeof raw.tilt === "number") ui.display.tilt = raw.tilt >= 0.9 ? 1.38 : 0.22;
     } catch (error) {
-      ui.display = { pieces: "single", names: true, lanes: true, grid: true, sites: true, camera: true, tilt: 0.58 };
+      ui.display = { pieces: "single", names: true, lanes: true, grid: true, sites: true, camera: true, tilt: 0.22 };
     }
   }
 
