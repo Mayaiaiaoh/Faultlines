@@ -913,6 +913,105 @@ const reply = render.advise(advice, "what is the budget");
 assert(reply.indexOf(String(cash)) !== -1, "the advisor answers from the campaign");
 assert(advice.countries.germany.industry === cash && !(advice.orderQueue || []).length, "the advisor does not issue an order");
 
+const unitModels = require("../js/unit-models");
+const classes = ["infantry", "artillery", "armour", "fighter", "bomber", "transport", "submarine", "destroyer", "carrier", "battleship"];
+const signatures = classes.map(function (id) {
+  const packed = unitModels.constructors[id]();
+  assert(packed.positions.length > 24, id + " has a model");
+  return id + ":" + packed.positions.length + ":" + packed.positions[0] + ":" + packed.positions[4];
+});
+assert(signatures.filter(function (sig, index) { return signatures.indexOf(sig) === index; }).length === classes.length, "each unit class has a distinct model");
+
+const clockSeat = playerState({ clockEnabled: true, clockSeconds: 60, playerCountryId: "germany" });
+clockSeat.countries.germany.control = "human";
+clockSeat.activeCountryId = "germany";
+clockSeat.clock = { remaining: 12, warned: false, warnAt: 10, deadline: Date.now() + 12000, vetoes: [], restarted: false, allowance: 60 };
+const tooLong = rules.restartClock(clockSeat, 90);
+assert(!tooLong.ok && clockSeat.clock.remaining === 12 && !clockSeat.clock.restarted, "a restart cannot exceed the allowance");
+const shorter = rules.restartClock(clockSeat, 30);
+assert(shorter.ok && clockSeat.clock.remaining === 30 && clockSeat.clock.restarted, "a shorter restart is allowed once");
+const secondRestart = rules.restartClock(clockSeat, 60);
+assert(!secondRestart.ok && clockSeat.clock.remaining === 30, "the clock restarts only once per turn");
+const clockPage = render.game(clockSeat, Object.assign({}, sheetUi, { selectedId: "germany" }));
+assert(clockPage.indexOf("Restart clock") !== -1 && clockPage.indexOf("Restart used") !== -1, "the clock is a labelled control");
+assert(clockPage.indexOf("You have the seat again") === -1, "the takeover paragraph is not on the board");
+assert(clockPage.indexOf("Coastlines and country borders") === -1, "the map credit is not painted over the board");
+clockSeat.clock.remaining = 0;
+rules.applyClockExpiry(clockSeat, { d6: function () { return 1; } }, function () { return { type: "advancePhase" }; });
+assert(clockSeat.log.some(function (entry) {
+  return entry.text.indexOf("Local clock expired") !== -1 || entry.text.indexOf("ran out of time") !== -1 || entry.text.indexOf("Timeout takeover") !== -1;
+}), "expiry still hands the turn over after a restart");
+
+const dragSail = playerState({ playerCountryId: "britain" });
+dragSail.phase = "noncombat";
+dragSail.countries.britain.control = "human";
+dragSail.activeCountryId = "britain";
+const sailBoard = rules.destinations(dragSail, "british-isles");
+const sailOption = (sailBoard.legal || []).filter(function (item) {
+  return item.kind !== "attack" && item.routes && item.routes.destroyer;
+})[0];
+assert(sailOption, "a destroyer has a legal non-combat destination");
+const beforeSail = JSON.stringify(dragSail.territories["british-isles"].units);
+const stagedSail = sailOption && rules.stageAction(dragSail, {
+  type: "move",
+  countryId: "britain",
+  fromId: "british-isles",
+  toId: sailOption.toId,
+  selection: { destroyer: 1 }
+});
+assert(stagedSail && stagedSail.ok, "a drag-shaped move stages");
+assert(JSON.stringify(dragSail.territories["british-isles"].units) === beforeSail, "staging leaves the piece in place");
+assert(!dragSail.engagement, "staging a move does not open combat");
+const badPhase = rules.stageAction(dragSail, {
+  type: "attack",
+  countryId: "britain",
+  fromId: "british-isles",
+  toId: "france",
+  selection: { destroyer: 1 }
+});
+assert(!badPhase.ok, "a drag cannot attack during non-combat movement");
+
+const dragAttack = playerState({ playerCountryId: "germany" });
+dragAttack.countries.germany.control = "human";
+dragAttack.activeCountryId = "germany";
+dragAttack.phase = "combatMove";
+const strikeBoard = rules.destinations(dragAttack, "germany");
+const strike = (strikeBoard.legal || []).filter(function (item) {
+  return item.kind === "attack" && item.routes && item.routes.infantry;
+})[0];
+assert(strike, "infantry has a legal attack");
+const stagedStrike = strike && rules.stageAction(dragAttack, {
+  type: "attack",
+  countryId: "germany",
+  fromId: "germany",
+  toId: strike.toId,
+  selection: { infantry: 1 }
+});
+assert(stagedStrike && stagedStrike.ok && !dragAttack.engagement, "a drag-shaped attack stages without rolling dice");
+
+const dragPlace = playerState({ playerCountryId: "germany" });
+dragPlace.phase = "mobilize";
+dragPlace.countries.germany.control = "human";
+dragPlace.activeCountryId = "germany";
+dragPlace.purchased = { germany: { infantry: 1 } };
+const homeCount = dragPlace.territories.germany.units.infantry | 0;
+const stagedPlace = rules.stageAction(dragPlace, {
+  type: "place",
+  countryId: "germany",
+  territoryId: "germany",
+  unitId: "infantry",
+  amount: 1
+});
+assert(stagedPlace.ok && (dragPlace.territories.germany.units.infantry | 0) === homeCount, "a drag-shaped placement stays staged");
+const enemyPlace = rules.stageAction(dragPlace, {
+  type: "place",
+  countryId: "germany",
+  territoryId: "france",
+  unitId: "infantry",
+  amount: 1
+});
+assert(!enemyPlace.ok, "a drag cannot place on an enemy theatre");
+
 if (failures.length) {
   console.error(failures.join("\n"));
   process.exit(1);

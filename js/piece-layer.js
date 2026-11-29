@@ -176,14 +176,14 @@
         const spec = catalogue[id];
         if (!spec) return;
         const count = report.units[id] | 0;
-        const shown = many ? Math.min(count, 3) : 1;
+        const shown = many ? Math.min(count, 2) : 1;
         list.push({ id: id, domain: spec.domain, shown: shown, count: count, ghost: report.status === "last-known" });
       });
       return list;
     }
     const strength = report.forces | 0;
     if (strength < 1) return [];
-    const shown = many ? Math.min(3, Math.max(1, Math.ceil(strength / 2))) : 1;
+    const shown = 1;
     return [{ id: "mass", domain: "land", shown: shown, count: strength, ghost: report.status === "last-known", estimated: true }];
   }
 
@@ -214,12 +214,15 @@
     const step = screenOf(svg, 100, 0);
     if (!origin || !step) return;
     const pixelsPerUnit = Math.abs(step.x - origin.x) / 100;
-    const modelPx = Math.max(14, Math.min(86, pixelsPerUnit * 92));
+    const modelPx = Math.max(9, Math.min(26, pixelsPerUnit * 18));
     const scale = (modelPx / Math.max(width, 1)) * 2;
-    const spread = 32;
+    const spread = 14;
     const selected = ui && ui.selectedId;
     const highlight = ui && ui.highlightType;
     const tags = [];
+    const handles = [];
+    const phase = rules.phaseOf(state);
+    const actor = state.countries[state.activeCountryId];
     mapIds().forEach(function (id) {
       const territory = state.territories[id];
       const owner = state.countries[territory.ownerId];
@@ -227,15 +230,27 @@
       const report = rules.assessVisibility(state, viewer, owner.id).territories.filter(function (item) {
         return item.territoryId === id;
       })[0];
-      const groups = appearances(report, many);
+      const groups = appearances(report, many).filter(function (group) {
+        if (group.id !== "submarine") return true;
+        return report.status === "confirmed" || report.status === "shared" || report.status === "last-known";
+      });
       if (!groups.length) return;
       const faction = rules.factionById(state, owner.factionId);
       const color = report && report.status === "last-known" ? [0.45, 0.43, 0.4] : hexToRgb(faction ? faction.color : "#888888");
       const spent = state.spent && state.spent[id];
+      const carried = groups.some(function (group) { return group.id === "carrier" && !group.estimated; });
       groups.forEach(function (group, groupIndex) {
-        const anchor = anchorOf(id, group.domain);
+        let anchor = anchorOf(id, group.domain);
+        if (carried && (group.id === "fighter" || group.id === "bomber")) {
+          const sea = anchorOf(id, "sea");
+          anchor = { x: sea.x + 26, y: sea.y - 18 };
+        }
+        if (group.id === "submarine") {
+          const sea = anchorOf(id, "sea");
+          anchor = { x: sea.x - 18, y: sea.y + 14 };
+        }
         const slots = layout(group.shown);
-        slots.forEach(function (slotAt, index) {
+        slots.forEach(function (slotAt) {
           const worldX = anchor.x + slotAt.col * spread;
           const worldY = anchor.y + slotAt.row * spread;
           const point = screenOf(svg, worldX, worldY);
@@ -245,16 +260,55 @@
           const select = (selected === id ? 0.35 : 0) + (highlight && highlight === group.id ? 0.65 : 0);
           const squash = territory.damaged ? 0.72 : 1;
           const yaw = (spent === "attack" ? 0.5 : spent === "move" ? -0.35 : 0.2) + groupIndex * 0.15;
-          const alpha = group.ghost ? 0.45 : 0.96;
+          const alpha = group.id === "submarine" ? (group.ghost ? 0.34 : 0.72) : (group.ghost ? 0.45 : 0.96);
           drawMesh(group.id, ndcX, ndcY, scale, tilt, yaw, color, select, squash, alpha);
         });
-        if (group.count > group.shown && (report.status === "confirmed" || report.status === "shared" || report.status === "estimated" || report.status === "last-known")) {
+        const revealCount = group.id !== "submarine" || report.status === "confirmed" || report.status === "shared";
+        if (revealCount && group.count > 1) {
           const point = screenOf(svg, anchor.x, anchor.y);
-          if (point) tags.push({ x: point.x, y: point.y - modelPx * 1.05, text: group.estimated ? String(group.count) : "×" + group.count });
+          if (point) tags.push({ x: point.x, y: point.y - modelPx * 0.85, text: group.estimated ? "~" + group.count : "×" + group.count });
+        }
+        const moved = state.moved && state.moved[id] ? (state.moved[id][group.id] | 0) : 0;
+        const left = group.count - moved;
+        const ownTurn = actor && viewer === actor.id && owner.id === actor.id && report.status === "confirmed";
+        if (ownTurn && left > 0 && (phase === "combatMove" || phase === "noncombat") && !group.estimated) {
+          const point = screenOf(svg, anchor.x, anchor.y);
+          if (point) {
+            const spec = unitsApi().byId[group.id];
+            handles.push({
+              x: point.x,
+              y: point.y,
+              from: id,
+              unit: group.id,
+              label: "Drag " + (spec ? spec.name : "unit") + " from " + territory.name
+            });
+          }
         }
       });
     });
+    if (phase === "mobilize" && actor && viewer === actor.id && actor.control === "human") {
+      const bag = state.purchased && state.purchased[actor.id];
+      const home = anchorOf(actor.capital, "land");
+      const homePoint = home ? screenOf(svg, home.x, home.y) : null;
+      if (bag && homePoint) {
+        let slot = 0;
+        Object.keys(bag).forEach(function (unitId) {
+          if ((bag[unitId] | 0) < 1) return;
+          const spec = unitsApi().byId[unitId];
+          handles.push({
+            x: homePoint.x + slot * 18,
+            y: homePoint.y + 16,
+            from: actor.capital,
+            unit: unitId,
+            place: true,
+            label: "Drag " + (spec ? spec.name : "unit") + " to place"
+          });
+          slot += 1;
+        });
+      }
+    }
     paintTags(slot, tags);
+    paintHandles(slot, handles);
   }
 
   function mapIds() {
@@ -272,6 +326,22 @@
     }
     layer.innerHTML = tags.map(function (tag) {
       return '<span style="left:' + tag.x.toFixed(1) + "px;top:" + tag.y.toFixed(1) + 'px">' + tag.text + "</span>";
+    }).join("");
+  }
+
+  function paintHandles(slot, handles) {
+    let layer = document.getElementById("piece-handles");
+    if (!layer) {
+      layer = document.createElement("div");
+      layer.id = "piece-handles";
+      slot.appendChild(layer);
+    } else if (layer.parentNode !== slot) {
+      slot.appendChild(layer);
+    }
+    layer.innerHTML = handles.map(function (handle) {
+      return '<button type="button" class="piece-handle" data-from="' + handle.from + '" data-unit="' + handle.unit + '"' +
+        (handle.place ? ' data-place="1"' : "") +
+        ' style="left:' + handle.x.toFixed(1) + "px;top:" + handle.y.toFixed(1) + 'px" aria-label="' + handle.label.replace(/"/g, "") + '"></button>';
     }).join("");
   }
 

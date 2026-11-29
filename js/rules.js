@@ -319,15 +319,44 @@
   function armClock(state, inactive) {
     const seconds = state.settings.clockSeconds || 60;
     if (inactive || !state.settings.clockEnabled) {
-      return { remaining: seconds, warned: false, warnAt: clockWarnAt(seconds), deadline: null, vetoes: [] };
+      return { remaining: seconds, warned: false, warnAt: clockWarnAt(seconds), deadline: null, vetoes: [], restarted: false, allowance: seconds };
     }
     return {
       remaining: seconds,
       warned: false,
       warnAt: clockWarnAt(seconds),
       deadline: Date.now() + seconds * 1000,
-      vetoes: []
+      vetoes: [],
+      restarted: false,
+      allowance: seconds
     };
+  }
+
+  function restartClock(state, seconds) {
+    if (!state || !state.settings || !state.settings.clockEnabled || state.mode !== "turn") {
+      return { ok: false, reason: "The play clock is not running." };
+    }
+    const active = state.countries[state.activeCountryId];
+    if (!active || active.control !== "human" || active.inactive) {
+      return { ok: false, reason: "Only the player on the clock can restart it." };
+    }
+    const allowance = state.settings.clockSeconds || 60;
+    if (state.clock && state.clock.restarted) {
+      return { ok: false, reason: "The clock can be restarted once this turn." };
+    }
+    const chosen = seconds | 0;
+    if (chosen < 1 || chosen > allowance) {
+      return { ok: false, reason: "A restart cannot grant more than the turn allowance." };
+    }
+    state.clock = state.clock || armClock(state, false);
+    state.clock.remaining = chosen;
+    state.clock.warned = false;
+    state.clock.warnAt = clockWarnAt(chosen);
+    state.clock.deadline = Date.now() + chosen * 1000;
+    state.clock.restarted = true;
+    state.clock.allowance = allowance;
+    pushLog(state, { kind: "system", text: active.name + " restarts the play clock at " + chosen + " seconds." });
+    return { ok: true };
   }
 
   const PHASES = ["purchase", "combatMove", "combat", "noncombat", "mobilize", "collect"];
@@ -2736,6 +2765,7 @@
     if (!data.timeline) data.timeline = { playing: false, speed: 1, cursor: 0, incomeYear: data.year };
     data.timeline.playing = false;
     if (!data.clock) data.clock = { remaining: data.settings && data.settings.clockSeconds ? data.settings.clockSeconds : 60, warned: false };
+    if (data.clock.restarted !== true) data.clock.restarted = false;
     if (!data.lanes) {
       const savedEra = eras.ERAS[data.eraId];
       if (savedEra && savedEra.disruptions && savedEra.disruptions.length) data.lanes = buildLanes(savedEra);
@@ -2794,6 +2824,7 @@
     advanceTurn: advanceTurn,
     advanceTimeline: advanceTimeline,
     applyClockExpiry: applyClockExpiry,
+    restartClock: restartClock,
     castVeto: castVeto,
     restoreCountry: restoreCountry,
     endHumanTurn: endHumanTurn,

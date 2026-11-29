@@ -150,6 +150,35 @@
     return minutes + ":" + String(secs).padStart(2, "0");
   }
 
+  function clockControl(state, ui) {
+    if (!state.settings || !state.settings.clockEnabled || !state.clock) {
+      return '<p class="clock-control">No clock</p>';
+    }
+    const allowance = state.settings.clockSeconds || 60;
+    const used = !!state.clock.restarted;
+    const active = state.countries[state.activeCountryId];
+    const human = active && active.control === "human" && !active.inactive;
+    const choices = (rules.CLOCK_CHOICES || []).filter(function (choice) { return choice.seconds <= allowance; });
+    if (!choices.some(function (choice) { return choice.seconds === allowance; })) {
+      choices.push({ seconds: allowance, label: clockLabel(allowance) });
+    }
+    if (choices.length < 2 && allowance > 10) {
+      const half = Math.max(10, Math.floor(allowance / 2));
+      if (!choices.some(function (choice) { return choice.seconds === half; })) {
+        choices.push({ seconds: half, label: clockLabel(half) });
+      }
+    }
+    choices.sort(function (a, b) { return b.seconds - a.seconds; });
+    const picked = ui && ui.clockChoice && ui.clockChoice <= allowance ? ui.clockChoice : allowance;
+    const options = choices.map(function (choice) {
+      return '<option value="' + choice.seconds + '"' + (choice.seconds === picked ? " selected" : "") + ">" + esc(choice.label) + "</option>";
+    }).join("");
+    const status = used ? "Restart used" : "One restart left";
+    return '<div class="clock-control"><span>Play clock <strong data-clock-time>' + clockLabel(state.clock.remaining) + "</strong> · " + status + "</span>" +
+      '<label>Restart at <select data-field="clock-restart"' + (used || !human ? " disabled" : "") + ' aria-label="Restart length">' + options + "</select></label>" +
+      '<button type="button" class="btn" data-act="restart-clock"' + (used || !human ? " disabled" : "") + ">Restart clock</button></div>";
+  }
+
   function expiryName(rule) {
     if (rule === "queue") return "execute staged orders";
     if (rule === "ai") return "hand the rest of the turn to AI";
@@ -206,7 +235,7 @@
     }).join("");
     return '<svg id="world-map" data-presentation="' + (anime ? "anime" : "board") + '" viewBox="' +
       view.x + " " + view.y + " " + view.w + " " + view.h +
-      '" role="img" aria-label="World map. Coastlines and country borders are Natural Earth, public domain. Colours are the sixteen theatres.">' +
+      '" role="img" aria-label="World map">' +
       '<g id="world-camera">' +
       '<rect class="ocean-fill" x="-4000" y="-4000" width="16000" height="16000"/>' +
       '<path class="graticule" d="' + geo.graticule + '"/>' +
@@ -383,10 +412,24 @@
           "<title>Port on " + esc(territory.name) + "</title></g>";
       }
       if (state.bases && state.bases[id]) {
-        markers += '<g class="work-mark base" data-id="' + id + '" data-pin data-map data-x="' + land.x + '" data-y="' + land.y + '"><g transform="translate(10 -8)">' +
-          '<rect class="base-glyph" x="-4" y="-4" width="8" height="8" fill="#1b140e"/>' +
-          '<rect class="base-glyph" x="-2.6" y="-2.6" width="5.2" height="5.2" fill="none" stroke="#e6c98a" stroke-width="1.2"/>' +
-          "</g><title>Base on " + esc(territory.name) + "</title></g>";
+        const baseAt = (map.point && map.point(id, "air")) || land;
+        markers += '<g class="work-mark base" data-id="' + id + '" data-pin data-map data-x="' + baseAt.x + '" data-y="' + baseAt.y + '">' +
+          '<path class="base-glyph" d="M-6 1 H6 M0 1 V-6 M-3.2 -2.2 H3.2" fill="none" stroke="#e6c98a" stroke-width="1.3"/>' +
+          "<title>Airbase on " + esc(territory.name) + "</title></g>";
+      }
+      const ownerHere = state.countries[territory.ownerId];
+      const seen = ownerHere ? rules.assessVisibility(state, rules.viewerFor(state, ui), ownerHere.id).territories.filter(function (item) {
+        return item.territoryId === id;
+      })[0] : null;
+      const seenUnits = seen && seen.units;
+      if (seenUnits && ((seenUnits.fighter | 0) + (seenUnits.bomber | 0) > 0)) {
+        const airAt = (map.point && map.point(id, "air")) || land;
+        const aboard = (seenUnits.carrier | 0) > 0;
+        const airX = aboard && map.point ? map.point(id, "sea").x : airAt.x;
+        const airY = aboard && map.point ? map.point(id, "sea").y - 18 : airAt.y;
+        markers += '<g class="air-route" data-pin data-map data-x="' + airX + '" data-y="' + airY + '">' +
+          '<path d="M-7 2 Q0 -8 7 2" fill="none" stroke="#d7e2c4" stroke-width="1.2"/>' +
+          "<title>" + (aboard ? "Carrier air" : "Air route") + " at " + esc(territory.name) + "</title></g>";
       }
     });
     const showSites = !ui || !ui.display || ui.display.sites !== false;
@@ -405,10 +448,10 @@
       const kind = site.resource === "oil" ? "oil ground" : site.resource === "minerals" ? "mineral ground" : "strategic station";
       const effect = site.resource === "oil" ? "Oil +" + site.yield + " industry" : site.resource === "minerals" ? "Minerals +" + site.yield + " industry" : "Strategic +" + site.strategic;
       markers += '<g class="site-mark ' + install + '" data-pin data-map data-act="inspect-site" data-site="' + site.id + '" data-lon="' + site.lon + '" data-lat="' + site.lat + '" data-x="' + site.x + '" data-y="' + site.y + '">' +
-        '<circle r="16" fill="transparent"/>' +
-        '<circle r="8" fill="' + fill + '" stroke="#1b140e" stroke-width="1.2"/>' +
-        glyph +
-        '<text y="18" text-anchor="middle">' + esc(site.name) + "</text>" +
+        '<circle r="11" fill="transparent"/>' +
+        '<circle r="4.5" fill="' + fill + '" stroke="#1b140e" stroke-width="1"/>' +
+        '<g transform="scale(0.55)">' + glyph + "</g>" +
+        '<text y="12" text-anchor="middle">' + esc(site.name) + "</text>" +
         "<title>" + esc(site.name) + ". " + kind + ". " + esc(who) + ". " + install + ". " + esc(effect) + ". Gateway " + esc(state.territories[site.gateway] ? state.territories[site.gateway].name : site.gateway) + ".</title></g>";
     });
     const layer = svg.querySelector("#markers");
@@ -1163,7 +1206,7 @@
   function queueSheet(state) {
     const queue = state.orderQueue || [];
     if (!queue.length || state.mode !== "turn") return "";
-    let body = '<section class="order-sheet"><h3>Staged orders</h3><p class="faint">These are not resolved until you choose Resolve staged orders, advance the phase, or the clock executes them. Amend returns one to the sheet.</p>';
+    let body = '<section class="order-sheet"><h3>Staged orders</h3>';
     body += queue.map(function (action, index) {
       const who = action.countryId && state.countries[action.countryId] ? state.countries[action.countryId].name + " · " : "";
       return '<div class="queue-row"><span>' + esc(who + orderLabel(state, action)) + '</span><button type="button" class="btn" data-act="amend-order" data-index="' + index + '">Amend</button><button type="button" class="btn-quiet" data-act="unstage" data-index="' + index + '">Remove</button></div>';
@@ -1204,9 +1247,11 @@
     const phaseNow = rules.phaseOf(state);
     const phaseIndex = (rules.PHASES || []).indexOf(phaseNow);
     const purse = rules.spendable(state, actor);
-    const clock = state.settings && state.settings.clockEnabled && state.clock ? clockLabel(state.clock.remaining) : "No clock";
     let body = '<header class="hud-head"><p><strong>' + esc(active.name) + "</strong> · " + esc(faction ? faction.name : "Independent") + "</p>";
-    body += "<p>" + esc(state.seasons[state.season] || "Spring") + " " + state.year + " · round " + state.round + " · " + esc(rules.phaseLabel(phaseNow)) + " · " + (phaseIndex + 1) + " of " + (rules.PHASES || []).length + " · " + esc(clock) + "</p>";
+    body += "<p>" + esc(state.seasons[state.season] || "Spring") + " " + state.year + " · round " + state.round + " · " + esc(rules.phaseLabel(phaseNow)) + " · " + (phaseIndex + 1) + " of " + (rules.PHASES || []).length + "</p>";
+    body += clockControl(state, ui);
+    const queuedNow = state.orderQueue || [];
+    body += '<p class="staged-line">' + (queuedNow.length ? esc(queuedNow.length + " staged · " + orderLabel(state, queuedNow[0])) : "No staged orders") + "</p>";
     body += '<ol class="phases">' + (rules.PHASES || []).map(function (id) {
       return '<li class="' + (id === phaseNow ? "on" : "") + '">' + esc(rules.phaseLabel(id)) + "</li>";
     }).join("") + "</ol>";
@@ -1503,7 +1548,9 @@
       if (state.settings.clockEnabled && active.control === "human") {
         const warnAt = state.clock && state.clock.warnAt || 10;
         const warn = state.clock.remaining <= warnAt ? " warn" : "";
-        status.push('<span class="pill' + warn + '" id="clock-readout">Play clock <strong data-clock-time>' + clockLabel(state.clock.remaining) + "</strong></span>");
+        const used = !!(state.clock && state.clock.restarted);
+        const clockName = "Play clock " + clockLabel(state.clock.remaining) + (used ? ". Restart used." : ". Restart the clock.");
+        status.push('<button type="button" class="pill clock-btn' + warn + '" id="clock-readout" data-act="restart-clock"' + (used ? " disabled" : "") + ' aria-label="' + esc(clockName) + '">Play clock <strong data-clock-time>' + clockLabel(state.clock.remaining) + "</strong></button>");
       }
     }
     status.push("<span class=\"pill\">" + esc(state.seats.role) + "</span>");
@@ -1517,12 +1564,7 @@
     }
     const hotseat = actor && state.seats.playerCountryId && actor.id !== state.seats.playerCountryId
       ? '<p class="notice">Hotseat. Pass this machine to ' + esc(actor.name) + ".</p>" : "";
-    const report = state.timeoutReport;
-    const takeover = report
-      ? '<p class="takeover" role="status">' + (report.returned
-        ? "You have the seat again. The local clock expired on the previous turn, so the " + esc(rules.doctrineName(report.doctrine)) + " doctrine finished it for " + esc(report.name) + ". Those orders are logged as timeout takeover. This timer runs in this browser only."
-        : "Local clock expired. AI handled " + esc(report.name) + " under the " + esc(rules.doctrineName(report.doctrine)) + " doctrine. Each order is logged as timeout takeover. The seat returns on that country's next turn. This timer runs in this browser only, not as an online match.") + "</p>"
-      : "";
+    const takeover = "";
     const html = '<div class="shell">' +
       '<header class="topbar"><div class="brand">' + mark() + "<div><h1>FAULTLINES</h1><p>" + (anime ? "2D anime board" : "Strategy board") + "</p></div></div>" +
       '<div class="top-status">' + status.join("") + "</div>" +
@@ -1671,7 +1713,7 @@
       "<p>Before the campaign starts, choose the season and year. The choice has to sit inside the era. A summer opening in timeline mode does not pay that year's spring income again. The play clock, from 30 seconds to a week, is separate. Two human seats can veto an expiry: that country then gives no orders, and a defence die is still rolled if it is attacked.</p>" +
       "<h3>Eras</h3><p>1914, 1939, the Cold War from 1947, the Open Decade from 2000, the fictional 2020 Long Shutdown, and 2045 are separate scenarios. The year 2000 uses real countries where the seat is a real state, and labels the other seats as map groupings. The 2020 shutdown, its closed lanes, and its alignments are alternate history, not a record of a real 2020 war or shutdown. It is not the 2045 war. Starting the next era does not pretend the armies carried over. It keeps the chronicle, seat, mode, presentation, and AI settings.</p>" +
       "<h3>Victory</h3><p>Taking a capital conquers that country. Its other theatres transfer. Two checks then run. If more than one faction is marked at war and only one of them still has a country in the field, that alliance wins. A faction that controls 12 of the 16 theatres also wins, whether the theatres were captured or changed allegiance.</p><p>1914: Entente and the Central Powers start at war. 1939: Europe, the United States, the Axis, and the Comintern start at war. 2020, a fictional alternate history: the Northern Compact and the Meridian Compact start at war. 2045: the Atlantic Accord and the Meridian Pact start at war. 1947: nobody starts at war, so the alliance-elimination check does not apply. A Cold War campaign is decided by holding 12 theatres, usually through allegiance. Opening hostilities is a choice in that era, not the opening state.</p>" +
-      "<h3>AI</h3><p>Each country has a profile: defensive, expansionist, industrial, diplomatic, or opportunistic. A human seat also has a fallback doctrine: Defensive, Balanced, Diplomatic, or Expansionist. Defensive is the default. It protects the capital and supplied territory, avoids new wars, and spends unspent industry on defence. If the local timer hands the turn to AI, that doctrine plays the rest of the turn and each order is logged as timeout takeover. A banner names the country, the doctrine, and that the timer is local to this browser. You have the seat again on the next turn. In a war era, an owned transport sails to a friendly coast that already has land, and that land can embark on the next combat move.</p>" +
+      "<h3>AI</h3><p>Each country has a profile: defensive, expansionist, industrial, diplomatic, or opportunistic. A human seat also has a fallback doctrine: Defensive, Balanced, Diplomatic, or Expansionist. Defensive is the default. It protects the capital and supplied territory, avoids new wars, and spends unspent industry on defence. If the local timer hands the turn to AI, that doctrine plays the rest of the turn and each order is logged as timeout takeover. The turn log names the country and the doctrine. You have the seat again on the next turn. In a war era, an owned transport sails to a friendly coast that already has land, and that land can embark on the next combat move.</p>" +
       '<button class="btn" data-act="close-modal">Close</button></div>';
   }
 

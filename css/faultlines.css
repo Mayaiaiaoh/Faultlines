@@ -55,7 +55,7 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .setup-bar {
   position: sticky;
   top: 0;
-  z-index: 4;
+  z-index: 2;
   justify-content: space-between;
   background: #15211c;
 }
@@ -119,6 +119,17 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 #piece-layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
 #piece-tags { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
 #piece-tags span { position: absolute; transform: translate(-50%, -130%); font: 600 11px Palatino, "Iowan Old Style", serif; color: #1b140e; background: rgba(246, 241, 230, 0.9); padding: 0 4px; border-radius: 3px; }
+#piece-handles { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+.piece-handle { position: absolute; width: 22px; height: 22px; margin: 0; padding: 0; transform: translate(-50%, -50%); border-radius: 50%; border: 1.5px solid rgba(246, 241, 230, 0.85); background: transparent; pointer-events: auto; cursor: grab; }
+.territory.drag-move path { stroke: #d7e2a8; stroke-width: 2.2; }
+.territory.drag-attack path { stroke: #e07a62; stroke-width: 2.4; }
+#drag-route { fill: none; stroke: #d7e2a8; stroke-width: 2.6; stroke-dasharray: 10 7; pointer-events: none; }
+#drag-route.attack { stroke: #e07a62; stroke-dasharray: 4 6; }
+.clock-btn { cursor: pointer; font: inherit; color: inherit; }
+.clock-btn:disabled { cursor: default; opacity: 0.72; }
+.clock-control { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 0; font-size: 12px; }
+.clock-control select { min-width: 7em; }
+.site-mark text { font-size: 9px; }
 .player-card.prominent { outline: 2px solid #2c4c7c; }
 .country-row.on-clock { box-shadow: inset 3px 0 0 #2c4c7c; }
 .country-row.inspecting { background: rgba(44, 76, 124, 0.08); }
@@ -126,7 +137,7 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
   position: absolute;
   top: 10px;
   right: 10px;
-  z-index: 2;
+  z-index: 4;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -566,7 +577,8 @@ body[data-presentation="anime"] .pill { background: #fffaf2; }
   .shell { height: auto; min-height: 100vh; }
   .command { grid-template-columns: 1fr 1fr; }
   .stage { grid-template-columns: 1fr; }
-  .map-frame { height: 42vh; min-height: 220px; margin-right: 12px; }
+  .map-frame { height: 36vh; min-height: 200px; margin-right: 12px; }
+  .phases { display: none; }
   .buy-name { min-width: 5.5em; }
   .resolution { margin-right: 12px; }
   .side { max-height: none; }

@@ -64,8 +64,10 @@
     advisor: [],
     advisorDraft: "",
     foldField: false,
-    foldHistory: false
+    foldHistory: false,
+    clockChoice: 0
   };
+  let pieceDrag = null;
 
   const DISPLAY_KEY = "faultlines.display.v1";
 
@@ -185,6 +187,116 @@
     applyMapView();
   }
 
+  function clearDragMarks() {
+    const svg = mapSvgEl();
+    if (!svg) return;
+    svg.querySelectorAll(".territory").forEach(function (node) {
+      node.classList.remove("drag-move", "drag-attack");
+    });
+    const route = svg.querySelector("#drag-route");
+    if (route) route.remove();
+  }
+
+  function territoryAt(clientX, clientY) {
+    const stack = document.elementsFromPoint(clientX, clientY);
+    for (let i = 0; i < stack.length; i += 1) {
+      const node = stack[i].closest && stack[i].closest(".territory");
+      if (node) return node.getAttribute("data-id");
+    }
+    return null;
+  }
+
+  function legalDrops(drag, actorId) {
+    const found = {};
+    if (!state || !drag || !actorId) return found;
+    if (drag.place) {
+      window.FLMap.ids.forEach(function (id) {
+        const check = rules.legalAction(state, {
+          type: "place",
+          countryId: actorId,
+          territoryId: id,
+          unitId: drag.unit,
+          amount: 1
+        });
+        if (check.ok) found[id] = { kind: "place", toId: id };
+      });
+      return found;
+    }
+    const board = rules.destinations(state, drag.from);
+    (board.legal || []).forEach(function (option) {
+      if (!option.routes || !option.routes[drag.unit]) return;
+      const selection = {};
+      selection[drag.unit] = 1;
+      if (option.routes[drag.unit].amphibious && drag.unit !== "transport") selection.transport = 1;
+      const type = option.kind === "attack" ? "attack" : "move";
+      const check = rules.legalAction(state, {
+        type: type,
+        countryId: actorId,
+        fromId: drag.from,
+        toId: option.toId,
+        selection: selection
+      });
+      if (check.ok) found[option.toId] = { kind: type, toId: option.toId, selection: selection, steps: option.routes[drag.unit].steps };
+    });
+    return found;
+  }
+
+  function paintDragRoute(option) {
+    const svg = mapSvgEl();
+    if (!svg) return;
+    let route = svg.querySelector("#drag-route");
+    if (!option || !option.steps || !option.steps.length) {
+      if (route) route.remove();
+      return;
+    }
+    if (!route) {
+      route = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+      route.id = "drag-route";
+      const camera = svg.querySelector("#world-camera");
+      if (camera) camera.appendChild(route);
+    }
+    route.setAttribute("class", option.kind === "attack" ? "attack" : "move");
+    route.setAttribute("points", option.steps.map(function (id) {
+      const at = window.FLMap.point(id, "land");
+      return at ? at.x + "," + at.y : "";
+    }).filter(Boolean).join(" "));
+  }
+
+  function previewPieceDrag(clientX, clientY) {
+    if (!pieceDrag || !state) return;
+    const svg = mapSvgEl();
+    if (!svg) return;
+    const legal = legalDrops(pieceDrag, renderApi.actingId(state, ui));
+    svg.querySelectorAll(".territory").forEach(function (node) {
+      const id = node.getAttribute("data-id");
+      const hit = legal[id];
+      node.classList.toggle("drag-move", !!(hit && hit.kind !== "attack"));
+      node.classList.toggle("drag-attack", !!(hit && hit.kind === "attack"));
+    });
+    paintDragRoute(territoryAt(clientX, clientY) && legal[territoryAt(clientX, clientY)]);
+  }
+
+  function dropPieceDrag(clientX, clientY) {
+    const drag = pieceDrag;
+    const hover = territoryAt(clientX, clientY);
+    const actorId = state ? renderApi.actingId(state, ui) : null;
+    const legal = legalDrops(drag, actorId);
+    clearDragMarks();
+    const option = hover && legal[hover];
+    if (!option) {
+      ui.notice = hover ? "That destination is not a legal order." : "";
+      draw();
+      return;
+    }
+    const action = option.kind === "place"
+      ? { type: "place", countryId: actorId, territoryId: option.toId, unitId: drag.unit, amount: 1 }
+      : { type: option.kind, countryId: actorId, fromId: drag.from, toId: option.toId, selection: option.selection };
+    const result = rules.stageAction(state, action);
+    ui.notice = result.ok ? "Staged. It is not resolved until you resolve the queue or advance the phase." : result.reason;
+    if (result.ok) autosave();
+    draw();
+  }
+
   function bindMap(frame) {
     if (!frame || frame.dataset.mapBound) return;
     frame.dataset.mapBound = "1";
@@ -204,6 +316,22 @@
 
     frame.addEventListener("pointerdown", function (event) {
       if (event.button !== 0) return;
+      const handle = event.target.closest && event.target.closest(".piece-handle");
+      if (handle && state) {
+        event.preventDefault();
+        stopCamera();
+        pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        frame.setPointerCapture(event.pointerId);
+        pieceDrag = {
+          id: event.pointerId,
+          from: handle.getAttribute("data-from"),
+          unit: handle.getAttribute("data-unit"),
+          place: handle.getAttribute("data-place") === "1"
+        };
+        ui.suppressMapClick = true;
+        previewPieceDrag(event.clientX, event.clientY);
+        return;
+      }
       if (event.target.closest(".zoom-bar, .inspect-hud")) return;
       stopCamera();
       pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -226,6 +354,10 @@
     });
 
     frame.addEventListener("pointermove", function (event) {
+      if (pieceDrag && event.pointerId === pieceDrag.id) {
+        previewPieceDrag(event.clientX, event.clientY);
+        return;
+      }
       if (!pointers.has(event.pointerId)) return;
       pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       const svg = mapSvgEl();
@@ -262,6 +394,11 @@
 
     function endPointer(event) {
       pointers.delete(event.pointerId);
+      if (pieceDrag && event.pointerId === pieceDrag.id) {
+        if (event.type === "pointerup") dropPieceDrag(event.clientX, event.clientY);
+        else clearDragMarks();
+        pieceDrag = null;
+      }
       if (drag && event.pointerId === drag.id) {
         if (drag.moved) ui.suppressMapClick = true;
         drag = null;
@@ -631,6 +768,10 @@
         node.textContent = label;
         if (node.parentElement) node.parentElement.classList.toggle("warn", warn);
       });
+      const clockButton = document.getElementById("clock-readout");
+      if (clockButton) {
+        clockButton.setAttribute("aria-label", "Play clock " + label + (state.clock.restarted ? ". Restart used." : ". Restart the clock."));
+      }
     }
   }
 
@@ -832,6 +973,13 @@
         ui.hideSeq = 0;
         autosave();
       }
+    } else if (act === "restart-clock" && state) {
+      const allowance = state.settings.clockSeconds || 60;
+      const chosen = ui.clockChoice && ui.clockChoice <= allowance ? ui.clockChoice : allowance;
+      const restarted = rules.restartClock(state, chosen);
+      ui.notice = restarted.ok ? "" : restarted.reason;
+      if (restarted.ok) autosave();
+      draw();
     } else if (act === "advance-phase" && state) {
       const stepped = rules.applyAction(state, { type: "advancePhase", countryId: state.activeCountryId }, rng);
       ui.notice = stepped.ok ? "" : stepped.reason;
@@ -842,7 +990,7 @@
         pumpAi();
       }
     } else if (act === "place" && state) {
-      const actorId = actingId(state, ui);
+      const actorId = renderApi.actingId(state, ui);
       issue(state, {
         type: "place",
         countryId: actorId,
@@ -1050,6 +1198,7 @@
     else if (field === "clock-rule") ui.setup.clockRule = event.target.value;
     else if (field === "ai") ui.setup.aiEnabled = event.target.checked;
     else if (field === "clock") ui.setup.clockEnabled = event.target.checked;
+    else if (field === "clock-restart") ui.clockChoice = Number(event.target.value) || 0;
     else if (field === "allow-spectators") {
       ui.setup.allowSpectators = event.target.checked;
       if (!ui.setup.allowSpectators && ui.setup.role === "spectator") ui.setup.role = "player";
