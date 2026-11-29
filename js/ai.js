@@ -181,7 +181,7 @@
     return plans;
   }
 
-  function chooseAction(state, countryId, profile) {
+  function gatherCandidates(state, countryId, profile) {
     const country = state.countries[countryId];
     const risk = state.settings.risk || 0;
     const need = threshold(profile) - (risk / 100) * 0.4;
@@ -397,17 +397,56 @@
       });
     }
 
+    if ((phase === "purchase" || phase === "simulation" || phase === "orders") && rules.researchTracks) {
+      rules.researchTracks(state).forEach(function (track) {
+        const prefer = (profile === "defensive" && track.id === "screen")
+          || (profile === "expansionist" && track.id === "strike")
+          || (profile === "balanced" && track.id === "works");
+        if (!prefer) return;
+        const action = { type: "research", countryId: countryId, track: track.id };
+        if (!rules.legalAction(state, action).ok) return;
+        candidates.push({
+          score: 44,
+          action: action,
+          blurb: country.name + " researches " + track.name + ". " + track.effect + " It costs " + track.cost + " industry and stays staged until you resolve it."
+        });
+      });
+    }
+
     candidates.sort(function (a, b) { return b.score - a.score; });
-    if (!candidates.length || candidates[0].score < floor) {
+    return { candidates: candidates, floor: floor, country: country, profile: profile };
+  }
+
+  function chooseAction(state, countryId, profile) {
+    const gathered = gatherCandidates(state, countryId, profile);
+    if (!gathered || !gathered.candidates) return gathered;
+    const candidates = gathered.candidates;
+    if (!candidates.length || candidates[0].score < gathered.floor) {
       return {
         type: "endTurn",
         countryId: countryId,
-        blurb: country.name + " (" + profile + ") holds. No order cleared the risk line."
+        blurb: gathered.country.name + " (" + profile + ") holds. No order cleared the risk line."
       };
     }
     const best = candidates[0];
     best.action.blurb = best.blurb;
     return best.action;
+  }
+
+  function proposals(state, countryId, intent) {
+    const profile = intent === "offensive" ? "expansionist" : intent === "balanced" ? "balanced" : "defensive";
+    const gathered = gatherCandidates(state, countryId, profile);
+    if (!gathered || !gathered.candidates) return [];
+    return gathered.candidates.filter(function (item) {
+      return item.score >= gathered.floor && item.action && rules.legalAction(state, item.action).ok;
+    }).slice(0, 4).map(function (item) {
+      const action = {};
+      Object.keys(item.action).forEach(function (key) {
+        if (key !== "autoResolve" && key !== "blurb") action[key] = item.action[key];
+      });
+      action.source = "strategy";
+      return { score: item.score, blurb: item.blurb, action: action };
+    });
   }
 
   function runAiTurn(state, rng) {
@@ -444,6 +483,7 @@
   const api = {
     consult: consult,
     chooseAction: chooseAction,
+    proposals: proposals,
     runAiTurn: runAiTurn,
     adaptProfile: adaptProfile
   };

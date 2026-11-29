@@ -2323,17 +2323,28 @@
     return { ok: true };
   }
 
-  function commitQueue(state, rng) {
+  function commitQueue(state, rng, opts) {
     const queued = (state.orderQueue || []).slice();
+    const handsOff = opts && opts.handsOff;
     state.orderQueue = [];
     const notes = [];
-    queued.forEach(function (action) {
-      if (notes.length && notes[notes.length - 1].indexOf("Stopped") === 0) return;
-      const running = Object.assign({}, action);
-      if (running.type === "attack") running.autoResolve = true;
+    for (let i = 0; i < queued.length; i += 1) {
+      const running = Object.assign({}, queued[i]);
+      const owner = state.countries[running.countryId];
+      const human = owner && owner.control === "human" && !owner.inactive;
+      if (running.type === "attack" && (handsOff || !human)) running.autoResolve = true;
       const result = applyAction(state, running, rng || makeRandomRng(), { fromAi: false });
-      if (!result.ok) notes.push("Stopped: " + result.reason);
-    });
+      if (!result.ok) {
+        notes.push("Stopped: " + result.reason);
+        state.orderQueue = queued.slice(i + 1);
+        break;
+      }
+      if (state.engagement && !handsOff) {
+        state.orderQueue = queued.slice(i + 1);
+        notes.push("The battle is open. Later staged orders wait until it ends.");
+        break;
+      }
+    }
     return { ok: true, notes: notes };
   }
 
@@ -2345,6 +2356,7 @@
       const committed = commitQueue(state, rng || makeRandomRng());
       notes = committed.notes;
     }
+    if (state.engagement) return { ok: true, notes: notes, state: state };
     advanceTurn(state);
     return { ok: true, notes: notes, state: state };
   }
@@ -2370,11 +2382,11 @@
     const rule = state.settings.clockRule;
     const roller = rng || makeRandomRng();
     if (rule === "queue") {
-      commitQueue(state, roller);
+      commitQueue(state, roller, { handsOff: true });
       pushLog(state, { kind: "system", text: active.name + " ran out of time. Staged orders were executed, then the turn passed." });
       advanceTurn(state);
     } else if (rule === "ai") {
-      commitQueue(state, roller);
+      commitQueue(state, roller, { handsOff: true });
       const doctrine = active.doctrine || "defensive";
       pushLog(state, {
         kind: "system",

@@ -1089,6 +1089,63 @@ const borderWatch = rules.assessVisibility(playerState({ playerCountryId: "franc
 const borderGermany = borderWatch.territories.filter(function (item) { return item.territoryId === "germany"; })[0];
 assert(borderGermany && borderGermany.status === "estimated" && !borderGermany.units, "a bordering enemy shows strength without unit types");
 
+const previewBoard = playerState({ playerCountryId: "germany" });
+previewBoard.phase = "purchase";
+previewBoard.countries.germany.control = "human";
+previewBoard.countries.germany.industry = 8;
+previewBoard.activeCountryId = "germany";
+const beforePreview = JSON.stringify({
+  units: previewBoard.territories.germany.units,
+  industry: previewBoard.countries.germany.industry,
+  queue: previewBoard.orderQueue,
+  engagement: previewBoard.engagement || null
+});
+const defensivePreview = ai.proposals(previewBoard, "germany", "defensive");
+const offensivePreview = ai.proposals(previewBoard, "germany", "offensive");
+assert(JSON.stringify({
+  units: previewBoard.territories.germany.units,
+  industry: previewBoard.countries.germany.industry,
+  queue: previewBoard.orderQueue,
+  engagement: previewBoard.engagement || null
+}) === beforePreview, "a strategy preview does not spend, move, or open a battle");
+assert(defensivePreview.every(function (item) { return item.action.source === "strategy" && item.action.autoResolve !== true; }), "defensive proposals stay uncommitted");
+assert(offensivePreview.every(function (item) { return item.action.autoResolve !== true; }), "offensive proposals do not auto-resolve");
+const defensiveResearch = defensivePreview.filter(function (item) { return item.action.type === "research" && item.action.track === "screen"; })[0];
+const offensiveResearch = offensivePreview.filter(function (item) { return item.action.type === "research" && item.action.track === "strike"; })[0];
+assert(defensiveResearch && offensiveResearch, "each strategy proposes its matching research track");
+const droppedPreview = rules.stageAction(previewBoard, defensiveResearch.action);
+assert(droppedPreview.ok && previewBoard.countries.germany.industry === 8 && !previewBoard.engagement, "staging a strategy order reserves nothing and rolls nothing");
+previewBoard.orderQueue = [];
+previewBoard.countries.germany.industry = 1;
+assert(!rules.legalAction(previewBoard, { type: "research", countryId: "germany", track: "screen" }).ok, "research is refused when industry cannot pay");
+
+const battleQueue = playerState({ playerCountryId: "germany" });
+battleQueue.phase = "combatMove";
+battleQueue.countries.germany.control = "human";
+battleQueue.activeCountryId = "germany";
+const firstStrike = rules.stageAction(battleQueue, {
+  type: "attack", countryId: "germany", fromId: "germany", toId: "france", selection: { infantry: 1 }, source: "strategy"
+});
+const secondOrder = rules.stageAction(battleQueue, {
+  type: "attack", countryId: "germany", fromId: "germany", toId: "france", selection: { artillery: 1 }, source: "strategy"
+});
+assert(firstStrike.ok && secondOrder.ok, "two attacks can be staged");
+const openedBattle = rules.commitQueue(battleQueue, { d6: function () { return 6; } });
+assert(openedBattle.ok && battleQueue.engagement && battleQueue.engagement.status === "awaitRoll", "the first human attack waits for a roll");
+assert(!(battleQueue.engagement.attackRolls || []).length, "no die is rolled before the player asks");
+assert(battleQueue.orderQueue.length === 1, "the later staged attack stays queued");
+const humanRoll = rules.applyAction(battleQueue, { type: "rollBattle", countryId: "germany" }, { d6: function () { return 6; } });
+assert(humanRoll.ok && battleQueue.engagement.rollSource === "human", "the roll happens when the player asks");
+const machineBattle = playerState();
+machineBattle.phase = "combatMove";
+machineBattle.countries.germany.control = "ai";
+machineBattle.activeCountryId = "germany";
+const machineStrike = rules.applyAction(machineBattle, {
+  type: "attack", countryId: "germany", fromId: "germany", toId: "france", selection: { infantry: 1 }
+}, { d6: function () { return 1; } }, { fromAi: true });
+assert(machineStrike.ok && (!machineBattle.engagement || machineBattle.engagement.rollSource === "ai" || machineBattle.combat), "an AI attack still resolves under the AI rules");
+assert(!machineBattle.engagement || machineBattle.engagement.status !== "awaitRoll", "an AI attack does not wait for a human roll");
+
 if (failures.length) {
   console.error(failures.join("\n"));
   process.exit(1);

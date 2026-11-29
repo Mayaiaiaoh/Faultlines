@@ -65,7 +65,10 @@
     advisorDraft: "",
     foldField: false,
     foldHistory: false,
-    clockChoice: 0
+    clockChoice: 0,
+    strategy: "",
+    strategyFor: "",
+    strategyDrop: {}
   };
   let pieceDrag = null;
 
@@ -150,6 +153,7 @@
       try { window.FLPieces.sync(svg, state, ui); }
       catch (error) { console.error(error); }
     }
+    if (state && renderApi.placeBattle) renderApi.placeBattle(svg, state);
   }
 
   function viewPoint(svg, clientX, clientY) {
@@ -530,6 +534,13 @@
       ui.inspectId = state.activeCountryId;
       ui.privacyAck = "";
       ui.highlightType = "";
+    }
+    if (state && state.engagement && !ui.cameraHeld) {
+      const battleKey = state.engagement.fromId + ">" + state.engagement.toId;
+      if (ui.battleFrame !== battleKey) {
+        ui.battleFrame = battleKey;
+        ui.frameOnDraw = state.engagement.toId;
+      }
     }
     if (state && state.engagement && state.engagement.pending) {
       const token = state.engagement.round + ":" + state.engagement.pending.side + ":" + state.engagement.pending.must;
@@ -991,7 +1002,7 @@
       }
     } else if (act === "place" && state) {
       const actorId = renderApi.actingId(state, ui);
-      issue(state, {
+      issue({
         type: "place",
         countryId: actorId,
         territoryId: ui.selectedId,
@@ -1088,6 +1099,36 @@
         }
         ui.notice = "Returned to the order sheet. It has not been resolved.";
       }
+    } else if (act === "strategy" && state) {
+      const choice = node.dataset.strategy;
+      const actor = state.countries[state.activeCountryId];
+      if (!actor || (choice !== "defensive" && choice !== "balanced" && choice !== "offensive")) return;
+      ui.strategy = choice;
+      ui.strategyFor = actor.id + ":" + state.round;
+      ui.strategyDrop = {};
+      if (choice === "defensive" || choice === "balanced") {
+        actor.doctrine = choice;
+        ui.notice = actor.name + " will use " + rules.doctrineName(choice) + " if the clock hands this turn to AI.";
+      } else {
+        ui.notice = "Offensive is this turn's intent. The timeout fallback stays " + rules.doctrineName(actor.doctrine || "defensive") + ".";
+      }
+    } else if (act === "stage-proposal" && state) {
+      const actor = state.countries[state.activeCountryId];
+      const intent = ui.strategyFor === (actor && actor.id + ":" + state.round) && ui.strategy ? ui.strategy : (actor && actor.doctrine === "balanced" ? "balanced" : actor && actor.doctrine === "expansionist" ? "offensive" : "defensive");
+      const match = actor && ai.proposals(state, actor.id, intent).filter(function (item) {
+        const action = item.action;
+        const key = [action.type, action.fromId || "", action.toId || "", action.territoryId || "", action.unitId || "", action.track || "", action.targetCountryId || ""].join(":");
+        return key === node.dataset.key;
+      })[0];
+      if (!match) ui.notice = "That proposal is no longer legal.";
+      else {
+        const staged = rules.stageAction(state, match.action);
+        ui.notice = staged.ok ? "Staged from the strategy. Nothing is resolved yet." : staged.reason;
+      }
+    } else if (act === "drop-proposal") {
+      ui.strategyDrop = ui.strategyDrop || {};
+      ui.strategyDrop[node.dataset.key] = true;
+      ui.notice = "Removed from the preview. It was not staged.";
     } else if ((act === "research" || act === "stage-research") && state) {
       const actorId = renderApi.actingId(state, ui);
       if (!actorId) ui.notice = "You cannot research on this turn.";

@@ -11,6 +11,7 @@
   const eras = load("./scenarios", "FLEras");
   const geo = load("./geography", "FLGeo");
   const seats = load("./seats", "FLSeats");
+  const ai = load("./ai", "FLAI");
 
   function esc(value) {
     return String(value == null ? "" : value).replace(/[&<>"']/g, function (ch) {
@@ -586,18 +587,75 @@
     return total;
   }
 
+  function battleBody(state, ui) {
+    const engagement = state.engagement;
+    const item = state.combat;
+    if (!engagement) return "";
+    const waiting = engagement.status === "awaitRoll" || (item && item.awaitingRoll && engagement.status === "awaitRoll");
+    const attacker = state.countries[engagement.countryId];
+    const defender = state.countries[engagement.defenderId];
+    const to = state.territories[engagement.toId];
+    const from = state.territories[engagement.fromId];
+    const rolls = (engagement.attackRolls || []).concat(engagement.defenceRolls || []);
+    const notes = (engagement.modifierNotes || (item && item.modifierNotes) || []).join(". ");
+    const later = (state.orderQueue || []).length;
+    const kicker = waiting ? "Human roll" : (engagement.rollSource === "human" ? "Human roll" : "AI roll");
+    let html = '<p class="command-kicker">' + kicker + "</p>";
+    if (waiting) html += "<p>No dice yet.</p>";
+    html += "<p><strong>" + esc(attacker ? attacker.name : "Attacker") + "</strong> attacks <strong>" + esc(defender ? defender.name : "Defender") + "</strong> in " + esc(to ? to.name : "the theatre") + ".</p>";
+    html += "<p>From " + esc(from ? from.name : "the approach") + " · round " + ((engagement.round | 0) || (waiting ? 0 : 1)) + ". Attackers: " + esc(stackLabel(engagement.attackers)) + ". Defenders: " + esc(stackLabel(engagement.defenders)) + ".</p>";
+    if (notes) html += "<p>" + esc(notes) + ".</p>";
+    else html += "<p>No modifiers.</p>";
+    if (rolls.length) {
+      html += "<ul class=\"holding-list\">" + rolls.map(function (roll) {
+        return "<li>" + esc(roll.name) + " rolls " + roll.roll + (roll.hit ? ", hit" : ", miss") + ". Needs " + roll.need + " or less.</li>";
+      }).join("") + "</ul>";
+      html += "<p>Hits: attack " + (engagement.attackHits || 0) + ", defence " + (engagement.defenceHits || 0) + ".</p>";
+    }
+    if (engagement.status === "casualties" && engagement.pending) {
+      const bag = engagement.pending.side === "defender" ? engagement.defenders : engagement.attackers;
+      const ownerId = engagement.pending.side === "defender" ? engagement.defenderId : engagement.countryId;
+      const pick = ui.casualtyPick || {};
+      let picked = 0;
+      Object.keys(pick).forEach(function (id) { picked += pick[id] | 0; });
+      html += "<p>Choose exactly " + engagement.pending.must + ". Selected " + picked + ".</p><div class=\"stack\">";
+      Object.keys(bag).forEach(function (id) {
+        const spec = (rules.unitCatalogue || []).filter(function (unit) { return unit.id === id; })[0];
+        html += '<button type="button" class="btn" data-act="casualty-add" data-unit="' + id + '">Mark ' + esc(spec ? spec.name : id) + " (" + bag[id] + " here, " + (pick[id] | 0) + " marked)</button>";
+      });
+      html += '<button type="button" class="btn-quiet" data-act="casualty-clear">Clear marks</button>';
+      html += '<button type="button" class="btn primary" data-act="casualties" data-country="' + ownerId + '"' + (picked === engagement.pending.must ? "" : " disabled") + ">Confirm casualties</button>";
+      html += '<button type="button" class="btn" data-act="auto-resolve">Auto-resolve remaining rounds</button></div>';
+    } else if (engagement.status === "decision") {
+      const options = rules.retreatOptions ? rules.retreatOptions(state, engagement) : [];
+      html += '<div class="stack"><button type="button" class="btn primary roll-wait" data-act="roll-battle" aria-label="Roll dice">Roll dice</button>';
+      html += '<button type="button" class="btn" data-act="auto-resolve">Auto-resolve remaining rounds</button>';
+      options.forEach(function (option) {
+        html += '<button type="button" class="btn" data-act="retreat" data-to="' + option.id + '">Retreat to ' + esc(option.name) + "</button>";
+      });
+      html += "</div>";
+    } else if (waiting || engagement.status === "awaitRoll") {
+      html += '<button type="button" class="btn primary roll-wait" data-act="roll-battle" aria-label="Roll dice">Roll dice</button>';
+    }
+    if (later) html += "<p class=\"faint\">" + later + " staged order" + (later === 1 ? " waits" : "s wait") + " until this battle ends.</p>";
+    return html;
+  }
+
+  function battleOverlay(state, ui) {
+    if (!state || !state.engagement) return "";
+    return '<div id="battle-overlay" class="battle-overlay" role="region" aria-label="Battle on the map">' + battleBody(state, ui) + "</div>";
+  }
+
   function resolution(state, ui) {
     const battle = state.combat;
     const diplomacy = state.diplomacy;
     const bSeq = battle && battle.seq ? battle.seq : 0;
     const dSeq = diplomacy && diplomacy.seq ? diplomacy.seq : 0;
     const item = bSeq === 0 && dSeq === 0 ? null : (bSeq >= dSeq ? battle : diplomacy);
-    if (!item || (ui.hideSeq && item.seq <= ui.hideSeq)) return state.engagement ? "" : '<p class="hud-idle" role="status">No battle waiting.</p>';
-    if (item.kind === "battle" && item.awaitingRoll) {
-      return '<div class="battle-slot" role="region" aria-label="Battle waiting for a roll"><p class="command-kicker">Human roll</p><p>' +
-        esc(item.attackerName) + " attacks " + esc(item.defenderName) + " in " + esc(item.toName) + ". No dice yet.</p>" +
-        '<button type="button" class="btn primary roll-wait" data-act="roll-battle" aria-label="Roll dice">Roll dice</button></div>';
+    if (state.engagement) {
+      return '<div class="battle-slot" role="region" aria-label="Current battle">' + battleBody(state, ui) + "</div>";
     }
+    if (!item || (ui.hideSeq && item.seq <= ui.hideSeq)) return '<p class="hud-idle" role="status">No battle waiting.</p>';
     if (item.kind === "battle" && item.attackRolls) {
       const engagement = state.engagement;
       const source = item.rollSource === "human" ? "Human roll" : "AI roll";
@@ -1187,21 +1245,27 @@
     let body = '<section class="order-sheet spend" id="research"><h3>Research</h3><div class="buy-grid">';
     tracks.forEach(function (track) {
       const owned = rules.researchOwned(state, actor.id, track.id);
+      const queued = (state.orderQueue || []).some(function (action) { return action.type === "research" && action.track === track.id; });
       const probe = rules.legalAction(state, { type: "research", countryId: actor.id, track: track.id });
-      const ok = open && gate.ok && probe.ok && !owned;
-      const reason = owned ? track.name + " is already researched." : (!open ? "Research is bought in Purchase and repair." : (gate.ok ? probe.reason : gate.reason));
-      body += '<div class="buy-cell"><span class="buy-name">' + esc(track.name) + "</span><span class=\"buy-cost\">" + track.cost + "</span>" +
-        '<span class="buy-total">' + esc(track.effect) + "</span>" +
-        '<button type="button" class="btn" data-act="stage-research" data-track="' + track.id + '"' + (ok ? "" : " disabled") + ' title="' + esc(reason) + '">' + (owned ? "Owned" : "Add") + "</button></div>";
+      const purse = rules.spendable(state, actor);
+      const ok = open && gate.ok && probe.ok && !owned && !queued;
+      const reason = owned ? track.name + " is already researched." : queued ? "Queued. It spends when you resolve staged orders." : (!open ? "Research is bought in Purchase and repair." : (purse.industry < track.cost ? "Needs " + track.cost + " industry. " + Math.max(0, purse.industry) + " remains." : (gate.ok ? probe.reason : gate.reason)));
+      const label = owned ? "Owned" : queued ? "Queued" : "Queue";
+      body += '<div class="buy-cell"><span class="buy-name">' + esc(track.name) + "</span><span class=\"buy-cost\">" + track.cost + " industry</span>" +
+        '<span class="buy-total">' + esc(track.effect) + (queued ? " · queued" : owned ? " · owned" : "") + "</span>" +
+        '<button type="button" class="btn" data-act="stage-research" data-track="' + track.id + '"' + (ok ? "" : " disabled") + ' title="' + esc(reason) + '">' + label + "</button></div>";
     });
-    body += "</div></section>";
+    const purse = rules.spendable(state, actor);
+    body += "</div><p class=\"budget\">Research reserves industry. " + Math.max(0, purse.industry) + " unspent after staged orders.</p></section>";
     return body;
   }
 
   function spendSheet(state, actor, selected) {
     const gate = rules.canActAs(state, actor.id);
     const home = selected && selected.ownerId === actor.id;
-    let body = '<section class="order-sheet spend" id="other-spend"><h3>Other spending</h3><div class="row-actions">';
+    const purse = rules.spendable(state, actor);
+    let body = '<section class="order-sheet spend" id="other-spend"><h3>Other spending</h3>';
+    body += '<p class="budget">Fortify 3 adds 1 defence. Port 4. Base 3. Explore 3. Unspent industry ' + Math.max(0, purse.industry) + ".</p><div class=\"row-actions\">";
     const fortify = home ? rules.legalAction(state, { type: "fortify", countryId: actor.id, territoryId: selected.id }) : { ok: false, reason: "Select one of your theatres." };
     body += spendButton("fortify", "Fortify 3", gate.ok && fortify.ok, gate.ok ? fortify.reason : gate.reason, "");
     if (home && rules.sites) {
@@ -1247,9 +1311,54 @@
     let body = '<section class="order-sheet"><h3>Staged orders</h3>';
     body += queue.map(function (action, index) {
       const who = action.countryId && state.countries[action.countryId] ? state.countries[action.countryId].name + " · " : "";
-      return '<div class="queue-row"><span>' + esc(who + orderLabel(state, action)) + '</span><button type="button" class="btn" data-act="amend-order" data-index="' + index + '">Amend</button><button type="button" class="btn-quiet" data-act="unstage" data-index="' + index + '">Remove</button></div>';
+      const tag = action.source === "strategy" ? "Strategy · " : "";
+      return '<div class="queue-row"><span>' + esc(tag + who + orderLabel(state, action)) + '</span><button type="button" class="btn" data-act="amend-order" data-index="' + index + '">Amend</button><button type="button" class="btn-quiet" data-act="unstage" data-index="' + index + '">Remove</button></div>';
     }).join("");
     body += '<div class="row-actions"><button type="button" class="btn" data-act="commit">Resolve staged orders</button><button type="button" class="btn-quiet" data-act="clear-queue">Clear</button></div></section>';
+    return body;
+  }
+
+  function proposalKey(action) {
+    return [action.type, action.fromId || "", action.toId || "", action.territoryId || "", action.unitId || "", action.track || "", action.targetCountryId || ""].join(":");
+  }
+
+  function turnIntent(state, ui, actor) {
+    const stamp = actor.id + ":" + state.round;
+    if (ui && ui.strategyFor === stamp && (ui.strategy === "defensive" || ui.strategy === "balanced" || ui.strategy === "offensive")) return ui.strategy;
+    if (actor.doctrine === "balanced") return "balanced";
+    if (actor.doctrine === "expansionist") return "offensive";
+    return "defensive";
+  }
+
+  function strategySheet(state, ui, actor) {
+    if (!ai || !ai.proposals || state.mode !== "turn") return "";
+    const intent = turnIntent(state, ui, actor);
+    const dropped = (ui && ui.strategyDrop) || {};
+    const choices = [["defensive", "Defensive"], ["balanced", "Balanced"], ["offensive", "Offensive"]];
+    let body = '<section class="order-sheet strategy" id="turn-strategy"><h3>This turn</h3>';
+    body += '<div class="row-actions" role="group" aria-label="Turn strategy">';
+    choices.forEach(function (choice) {
+      body += '<button type="button" class="btn' + (intent === choice[0] ? " on" : "") + '" data-act="strategy" data-strategy="' + choice[0] + '" aria-pressed="' + (intent === choice[0] ? "true" : "false") + '">' + choice[1] + "</button>";
+    });
+    body += "</div>";
+    const fallback = rules.doctrineName(actor.doctrine || "defensive");
+    if (intent === "offensive") {
+      body += "<p class=\"faint\">Offensive is this turn's intent. It does not change the timeout doctrine. If the clock hands the turn to AI, the fallback stays " + esc(fallback) + ".</p>";
+    } else {
+      body += "<p class=\"faint\">" + (intent === "balanced" ? "Balanced" : "Defensive") + " is this turn's intent. It is also the timeout doctrine if the clock hands the turn to AI.</p>";
+    }
+    const listed = ai.proposals(state, actor.id, intent).filter(function (item) {
+      return !dropped[proposalKey(item.action)];
+    });
+    if (!listed.length) body += "<p>No proposal clears this strategy. Manual orders stay available.</p>";
+    listed.forEach(function (item) {
+      const key = proposalKey(item.action);
+      const cost = item.action.type === "research" ? " Reserves the research cost." : item.action.type === "reinforce" || item.action.type === "fortify" ? " Reserves industry until you resolve it." : "";
+      body += '<div class="queue-row"><span><em>Strategy.</em> ' + esc(item.blurb) + esc(cost) + '</span>' +
+        '<button type="button" class="btn" data-act="stage-proposal" data-key="' + esc(key) + '">Stage</button>' +
+        '<button type="button" class="btn-quiet" data-act="drop-proposal" data-key="' + esc(key) + '">Remove</button></div>';
+    });
+    body += "<p class=\"faint\">Staging does not move units, open combat, roll dice, spend, or advance the phase. A strategy order is marked in the staged list, where it can be amended or removed.</p></section>";
     return body;
   }
 
@@ -1294,11 +1403,14 @@
       return '<li class="' + (id === phaseNow ? "on" : "") + '">' + esc(rules.phaseLabel(id)) + "</li>";
     }).join("") + "</ol>";
     body += '<p class="budget">' + (ownOrders ? "Industry " + actor.industry + " · reserved " + purse.reserved.industry + " · unspent " + Math.max(0, purse.industry) + " · influence " + actor.influence : "Resources hidden on this seat") + "</p></header>";
+    if (ownOrders) {
+      body += strategySheet(state, ui, actor);
+      body += researchSheet(state, ui, actor);
+      body += spendSheet(state, actor, selected);
+    }
     body += commandRoster(state, actor, selected);
     body += resolution(state, ui);
     body += purchaseSheet(state, ui, actor, selected);
-    body += researchSheet(state, ui, actor);
-    body += spendSheet(state, actor, selected);
     if (state.mode === "turn") {
       const nextLabel = phaseNow === "collect" ? "Collect income and hand off" : "Next phase";
       body += '<button class="btn primary" data-act="advance-phase">' + nextLabel + "</button>";
@@ -1616,7 +1728,7 @@
       '<button class="btn-quiet" data-act="rules">Rules</button>' +
       "</div></header>" +
       takeover +
-      '<div class="stage"><div class="map-column"><div class="map-frame">' + inspectHud(state, ui) + '<div id="map-slot"></div>' +
+      '<div class="stage"><div class="map-column"><div class="map-frame">' + inspectHud(state, ui) + '<div id="map-slot"></div>' + battleOverlay(state, ui) +
       '<div class="zoom-bar"><button type="button" class="btn" data-act="zoom-in" aria-label="Zoom in">+</button>' +
       '<button type="button" class="btn" data-act="zoom-out" aria-label="Zoom out">−</button>' +
       '<button type="button" class="btn" data-act="zoom-fit" aria-label="Fit the world">Fit</button>' +
@@ -1783,7 +1895,32 @@
     return '<div class="modal-back">' + inner + "</div>";
   }
 
-  const api = { setup: setup, game: game, actingId: actingId, mapSvg: mapSvg, paintMap: paintMap, syncMapZoom: syncMapZoom, orderDraft: orderDraft, advise: advise };
+  function placeBattle(svg, state) {
+    const overlay = document.getElementById("battle-overlay");
+    const frame = overlay && overlay.parentNode;
+    if (!overlay || !frame || !svg || !state || !state.engagement) return;
+    const spot = map.point(state.engagement.toId, "land");
+    const point = svg.createSVGPoint();
+    point.x = spot.x;
+    point.y = spot.y;
+    const matrix = svg.getScreenCTM();
+    if (!matrix) return;
+    const mapped = point.matrixTransform(matrix);
+    const frameBox = frame.getBoundingClientRect();
+    const width = overlay.offsetWidth || 280;
+    const height = overlay.offsetHeight || 180;
+    let left = mapped.x - frameBox.left + 16;
+    let top = mapped.y - frameBox.top + 16;
+    const limitX = Math.max(8, frame.clientWidth - width - 8);
+    const limitY = Math.max(8, frame.clientHeight - height - 8);
+    if (top < 46 && left > frame.clientWidth * 0.45) left = 8;
+    left = Math.max(8, Math.min(limitX, left));
+    top = Math.max(8, Math.min(limitY, top));
+    overlay.style.left = left + "px";
+    overlay.style.top = top + "px";
+  }
+
+  const api = { setup: setup, game: game, actingId: actingId, mapSvg: mapSvg, paintMap: paintMap, syncMapZoom: syncMapZoom, orderDraft: orderDraft, advise: advise, placeBattle: placeBattle };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   g.FLRender = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
