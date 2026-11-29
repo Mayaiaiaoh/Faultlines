@@ -353,7 +353,7 @@
   }
 
   function phaseAllows(phase, type) {
-    if (type === "casualties" || type === "continueBattle" || type === "retreat" || type === "autoResolve") return true;
+    if (type === "casualties" || type === "continueBattle" || type === "retreat" || type === "autoResolve" || type === "rollBattle") return true;
     if (phase === "simulation") return type !== "advancePhase" && type !== "place";
     if (phase === "purchase") return type === "reinforce" || type === "fortify" || type === "port" || type === "base" || type === "allegiance" || type === "openHostilities" || type === "escort" || type === "reopen";
     if (phase === "combatMove") return type === "attack";
@@ -856,7 +856,7 @@
 
   function legalAction(state, action) {
     if (!action || !action.type) return { ok: false, reason: "That order is empty." };
-    if (state.engagement && action.type !== "casualties" && action.type !== "continueBattle" && action.type !== "retreat" && action.type !== "autoResolve") {
+    if (state.engagement && action.type !== "casualties" && action.type !== "continueBattle" && action.type !== "retreat" && action.type !== "autoResolve" && action.type !== "rollBattle") {
       const where = state.territories[state.engagement.toId];
       return { ok: false, reason: "A battle is still open in " + (where ? where.name : "the field") + "." };
     }
@@ -896,7 +896,7 @@
       if (actor.industry < 3) return { ok: false, reason: "Fortify costs 3 industry. You have " + actor.industry + "." };
       return { ok: true };
     }
-    if (action.type === "casualties" || action.type === "continueBattle" || action.type === "retreat" || action.type === "autoResolve") {
+    if (action.type === "casualties" || action.type === "continueBattle" || action.type === "rollBattle" || action.type === "retreat" || action.type === "autoResolve") {
       return battleOrderLegal(state, action);
     }
     if (action.type === "move" || action.type === "attack") {
@@ -1345,7 +1345,9 @@
       seq: stamp(state)
     };
     const rolls = withRolls === false ? "" : " Attack rolls: " + rollPhrase(engagement.attackRolls) + ". Defence rolls: " + rollPhrase(engagement.defenceRolls) + ". Hits " + (engagement.attackHits || 0) + " to " + (engagement.defenceHits || 0) + ".";
-    pushLog(state, { kind: "battle", text: "Round " + engagement.round + ". " + summary + rolls });
+    const source = withRolls === false ? "" : (engagement.rollSource === "human" ? " Human roll." : " AI roll.");
+    pushLog(state, { kind: "battle", text: "Round " + engagement.round + ". " + summary + rolls + source });
+    if (state.combat) state.combat.rollSource = engagement.rollSource || "ai";
   }
 
   function closeBattle(state) {
@@ -1516,11 +1518,17 @@
         applyNextCasualty(state);
         continue;
       }
+      if (state.engagement.status === "awaitRoll") {
+        state.engagement.rollSource = "ai";
+        playRound(state, {}, rng);
+        continue;
+      }
       if (!state.engagement || state.engagement.status !== "decision") break;
       const atk = units.strengthOf(state.engagement.attackers);
       const def = units.strengthOf(state.engagement.defenders);
       const options = retreatOptions(state, state.engagement);
       if (atk >= def && state.engagement.round < 8) {
+        state.engagement.rollSource = "ai";
         playRound(state, {}, rng);
         continue;
       }
@@ -1529,6 +1537,7 @@
         break;
       }
       if (state.engagement.round < 8) {
+        state.engagement.rollSource = "ai";
         playRound(state, {}, rng);
         continue;
       }
@@ -1551,8 +1560,14 @@
     }
     if (action.countryId !== engagement.countryId) return { ok: false, reason: "Only the attacker can continue, retreat, or auto-resolve." };
     if (action.type === "autoResolve") return { ok: true };
+    if (action.type === "rollBattle" || action.type === "continueBattle") {
+      if (engagement.rolling) return { ok: false, reason: "That roll is already being resolved." };
+      if (engagement.status !== "awaitRoll" && engagement.status !== "decision") {
+        return { ok: false, reason: "Resolve the casualties before the next roll." };
+      }
+      return { ok: true };
+    }
     if (engagement.status !== "decision") return { ok: false, reason: "Resolve the casualties before the next order." };
-    if (action.type === "continueBattle") return { ok: true };
     if (action.type === "retreat") {
       const match = retreatOptions(state, engagement).filter(function (option) { return option.id === action.toId; })[0];
       if (!match) {
@@ -1590,14 +1605,90 @@
       attackRolls: [],
       defenceRolls: [],
       manual: battleManual(action, opts),
+      rolling: false,
+      rollSource: null,
       outcome: null
     };
     state.phase = "battle";
+    if (holdForHumanRoll(state, action, opts)) {
+      state.engagement.status = "awaitRoll";
+      announceAwait(state);
+      return;
+    }
+    state.engagement.rollSource = "ai";
     playRound(state, action, rng);
     if (state.engagement && !state.engagement.manual) driveEngagement(state, rng);
   }
 
-  function applyBattleOrder(state, action, rng) {
+  function holdForHumanRoll(state, action, opts) {
+    if (!battleManual(action, opts)) return false;
+    if (opts && opts.fromAi) return false;
+    const attacker = state.countries[action.countryId];
+    return !!(attacker && attacker.control === "human" && !attacker.inactive);
+  }
+
+  function announceAwait(state) {
+    const engagement = state.engagement;
+    const input = combatInput(state, { toId: engagement.toId, selection: engagement.attackers });
+    engagement.attackModifiers = input.attackModifiers;
+    engagement.defenceModifiers = input.defenceModifiers;
+    engagement.modifierNotes = input.modifierNotes;
+    engagement.attackRolls = [];
+    engagement.defenceRolls = [];
+    const attacker = state.countries[engagement.countryId];
+    const defender = state.countries[engagement.defenderId];
+    const to = state.territories[engagement.toId];
+    const from = state.territories[engagement.fromId];
+    const notes = input.modifierNotes.length ? input.modifierNotes.join(". ") : "No modifiers";
+    engagement.summary = attacker.name + " is ready to fight in " + to.name + ". No dice have been rolled.";
+    state.combat = {
+      kind: "battle",
+      awaitingRoll: true,
+      status: "awaitRoll",
+      attackRolls: [],
+      defenceRolls: [],
+      attackHits: 0,
+      defenceHits: 0,
+      attackModifiers: input.attackModifiers,
+      defenceModifiers: input.defenceModifiers,
+      modifierNotes: input.modifierNotes.slice(),
+      attackersLeft: units.addTo({}, engagement.attackers),
+      defendersLeft: units.addTo({}, engagement.defenders),
+      attackerLoss: {},
+      defenderLoss: {},
+      outcome: "await",
+      round: 0,
+      summary: engagement.summary,
+      attackerName: attacker.name,
+      defenderName: defender.name,
+      fromName: from.name,
+      toName: to.name,
+      rollSource: null,
+      seq: stamp(state)
+    };
+    pushLog(state, {
+      kind: "battle",
+      text: "Battle is open in " + to.name + ". " + attacker.name + " (" + stackText(engagement.attackers) + ") against " + defender.name + " (" + stackText(engagement.defenders) + "). " + notes + ". Dice wait for a human roll."
+    });
+  }
+
+  function markRollSource(state, opts) {
+    const engagement = state.engagement;
+    if (!engagement) return;
+    const attacker = state.countries[engagement.countryId];
+    const human = attacker && attacker.control === "human" && !attacker.inactive && !(opts && opts.fromAi);
+    engagement.rollSource = human ? "human" : "ai";
+  }
+
+  function requestRoll(state, action, rng, opts) {
+    const engagement = state.engagement;
+    engagement.rolling = true;
+    markRollSource(state, opts);
+    playRound(state, action, rng);
+    if (state.engagement) state.engagement.rolling = false;
+  }
+
+  function applyBattleOrder(state, action, rng, opts) {
     const engagement = state.engagement;
     if (action.type === "casualties") {
       const side = engagement.pending.side;
@@ -1614,8 +1705,8 @@
       driveEngagement(state, rng);
       return;
     }
-    if (action.type === "continueBattle") {
-      playRound(state, action, rng);
+    if (action.type === "continueBattle" || action.type === "rollBattle") {
+      requestRoll(state, action, rng, opts);
       return;
     }
     if (action.type === "retreat") finishRetreat(state, action.toId);
@@ -1885,7 +1976,7 @@
     opts = opts || {};
     const check = legalAction(state, action);
     if (!check.ok) return { ok: false, reason: check.reason, state: state };
-    if (!opts.fromAi && action.type !== "casualties" && action.type !== "continueBattle" && action.type !== "retreat" && action.type !== "autoResolve") {
+    if (!opts.fromAi && action.type !== "casualties" && action.type !== "continueBattle" && action.type !== "rollBattle" && action.type !== "retreat" && action.type !== "autoResolve") {
       const gate = canActAs(state, action.countryId || state.activeCountryId);
       if (!gate.ok) return { ok: false, reason: gate.reason, state: state };
     }
@@ -1936,8 +2027,8 @@
     } else if (action.type === "attack") {
       applyAttack(state, action, rng || makeRandomRng(), opts);
       if (action.blurb) pushLog(state, { kind: "ai", text: action.blurb });
-    } else if (action.type === "casualties" || action.type === "continueBattle" || action.type === "retreat" || action.type === "autoResolve") {
-      applyBattleOrder(state, action, rng || makeRandomRng());
+    } else if (action.type === "casualties" || action.type === "continueBattle" || action.type === "rollBattle" || action.type === "retreat" || action.type === "autoResolve") {
+      applyBattleOrder(state, action, rng || makeRandomRng(), opts);
     } else if (action.type === "openHostilities") {
       applyOpenHostilities(state, action);
       if (action.blurb) pushLog(state, { kind: "ai", text: action.blurb });

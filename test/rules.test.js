@@ -654,6 +654,77 @@ assert(crisis.log.some(function (line) { return /reopens the North Atlantic lane
 const openedYear = rules.startCampaign({ eraId: "2000", mode: "turn", role: "spectator", aiEnabled: false, clockEnabled: false });
 assert(openedYear.eraId === "2000" && !openedYear.lanes.length, "2000 starts with its own seats and open sea lanes");
 
+const gated = playerState();
+gated.countries.germany.control = "human";
+gated.activeCountryId = "germany";
+gated.territories.france.units = { transport: 1 };
+rules.syncUnits(gated);
+let rolledEarly = false;
+const humanHold = rules.applyAction(gated, {
+  type: "attack",
+  countryId: "germany",
+  fromId: "germany",
+  toId: "france",
+  selection: { infantry: 1 }
+}, { d6: function () { rolledEarly = true; return 1; } });
+assert(humanHold.ok, humanHold.reason || "human attack");
+assert(!rolledEarly, "a human battle does not generate dice before the roll");
+assert(gated.engagement && gated.engagement.status === "awaitRoll", "a human battle waits for Roll battle dice");
+assert(!gated.engagement.attackRolls.length, "no attack dice are stored before the click");
+assert(gated.combat && gated.combat.awaitingRoll && !gated.combat.attackRolls.length, "the pending battle shows no dice");
+assert(gated.log.some(function (line) { return /Dice wait for a human roll/.test(line.text); }), "the log waits for a human roll");
+gated.engagement.rolling = true;
+assert(!rules.legalAction(gated, { type: "rollBattle", countryId: "germany" }).ok, "a duplicate click cannot roll the same dice");
+gated.engagement.rolling = false;
+const firstRoll = rules.applyAction(gated, {
+  type: "rollBattle",
+  countryId: "germany",
+  useProvidedRolls: true,
+  attackRolls: [6],
+  defenceRolls: [6]
+}, { d6: function () { throw new Error("rerolled"); } });
+assert(firstRoll.ok, firstRoll.reason || "first human roll");
+assert(gated.engagement && gated.engagement.round === 1, "one click resolves one round");
+assert(gated.engagement.status === "decision", "a miss leaves the next round waiting for another click");
+assert(gated.log.some(function (line) { return /Human roll/.test(line.text); }), "a human click is labelled Human roll");
+const secondRoll = rules.applyAction(gated, {
+  type: "rollBattle",
+  countryId: "germany",
+  useProvidedRolls: true,
+  attackRolls: [6],
+  defenceRolls: [6]
+}, { d6: function () { throw new Error("rerolled"); } });
+assert(secondRoll.ok, secondRoll.reason || "second human roll");
+assert(gated.engagement && gated.engagement.round === 2, "each human round waits for its own click");
+const aiBattle = playerState();
+aiBattle.activeCountryId = "germany";
+const aiAttack = rules.applyAction(aiBattle, {
+  type: "attack",
+  countryId: "germany",
+  fromId: "germany",
+  toId: "france",
+  selection: { infantry: 1 },
+  autoResolve: true
+}, { d6: function () { return 1; } }, { fromAi: true });
+assert(aiAttack.ok, aiAttack.reason || "ai attack");
+assert(!aiBattle.engagement || aiBattle.engagement.status !== "awaitRoll", "an AI attack rolls without waiting");
+assert(aiBattle.log.some(function (line) { return /AI roll/.test(line.text); }), "an automatic roll is labelled AI roll");
+const takeover = playerState();
+takeover.countries.germany.control = "human";
+takeover.activeCountryId = "germany";
+const waitingBattle = rules.applyAction(takeover, {
+  type: "attack",
+  countryId: "germany",
+  fromId: "germany",
+  toId: "france",
+  selection: { infantry: 1 }
+}, { d6: function () { throw new Error("rolled early"); } });
+assert(waitingBattle.ok && takeover.engagement.status === "awaitRoll", "timeout starts from a waiting human battle");
+takeover.countries.germany.control = "ai";
+const finished = rules.applyAction(takeover, { type: "autoResolve", countryId: "germany" }, { d6: function () { return 1; } }, { fromAi: true });
+assert(finished.ok, finished.reason || "timeout resolve");
+assert(takeover.log.some(function (line) { return /AI roll/.test(line.text); }), "a timeout takeover is labelled AI roll");
+
 if (failures.length) {
   console.error(failures.join("\n"));
   process.exit(1);

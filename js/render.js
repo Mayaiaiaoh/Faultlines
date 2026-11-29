@@ -509,14 +509,22 @@
     const dSeq = diplomacy && diplomacy.seq ? diplomacy.seq : 0;
     const item = bSeq === 0 && dSeq === 0 ? null : (bSeq >= dSeq ? battle : diplomacy);
     if (!item || (ui.hideSeq && item.seq <= ui.hideSeq)) return "";
+    if (item.kind === "battle" && item.awaitingRoll) {
+      const notes = (item.modifierNotes && item.modifierNotes.length) ? item.modifierNotes.map(esc).join(". ") + "." : "No modifiers.";
+      return '<div class="resolution" role="region" aria-label="Battle waiting for a roll"><div class="resolution-copy"><p class="command-kicker">Waiting for a human roll</p><h2>Roll battle dice</h2>' +
+        "<p>" + esc(item.attackerName) + " (" + esc(stackLabel(item.attackersLeft)) + ") attacks " + esc(item.defenderName) + " (" + esc(stackLabel(item.defendersLeft)) + ") in " + esc(item.toName) + ".</p>" +
+        '<p class="faint">' + notes + "</p><p>No dice have been rolled.</p>" +
+        '<button type="button" class="btn primary roll-wait" data-act="roll-battle" aria-label="Roll battle dice">Roll battle dice</button></div></div>';
+    }
     if (item.kind === "battle" && item.attackRolls) {
       const engagement = state.engagement;
-      let headline = "Round " + (item.round || 1);
+      const source = item.rollSource === "human" ? "Human roll" : "AI roll";
+      let headline = source + " · Round " + (item.round || 1);
       if (item.outcome === "attacker") headline = "Attackers occupy the territory";
       else if (item.outcome === "retreat") headline = "Attackers retreat";
       else if (item.outcome === "defender") headline = "Defenders hold";
-      else if (engagement && engagement.status === "casualties") headline = "Choose casualties";
-      else if (engagement && engagement.status === "decision") headline = "Continue or retreat";
+      else if (engagement && engagement.status === "casualties") headline = source + " · Choose casualties";
+      else if (engagement && engagement.status === "decision") headline = source + " · Roll or retreat";
       const notes = (item.modifierNotes && item.modifierNotes.length) ? item.modifierNotes.map(esc).join(". ") + "." : "No modifiers.";
       const lines = item.attackRolls.concat(item.defenceRolls || []).map(function (roll) {
         return "<li>" + esc(roll.name) + " rolls " + roll.roll + (roll.hit ? ", hit" : ", miss") + " (needs " + roll.need + " or less)</li>";
@@ -545,8 +553,8 @@
         controls += '<button class="btn" data-act="auto-resolve">Auto-resolve</button></div>';
       } else if (engagement && engagement.status === "decision") {
         const options = rules.retreatOptions ? rules.retreatOptions(state, engagement) : [];
-        controls += '<div class="stack"><button class="btn primary" data-act="continue-battle">Continue battle</button>';
-        controls += '<button class="btn" data-act="auto-resolve">Auto-resolve</button>';
+        controls += '<div class="stack"><button type="button" class="btn primary roll-wait" data-act="roll-battle" aria-label="Roll battle dice">Roll battle dice</button>';
+        controls += '<button class="btn" data-act="auto-resolve">Auto-resolve remaining rounds</button>';
         options.forEach(function (option) {
           const sample = option.routes[Object.keys(option.routes)[0]];
           controls += '<button class="btn" data-act="retreat" data-to="' + option.id + '">Retreat to ' + esc(option.name) + " · " + option.cost + " movement · " + esc(pathNames(state, sample && sample.steps)) + "</button>";
@@ -554,7 +562,9 @@
         if (!options.length) controls += '<p class="faint">No legal retreat. These units cannot leave the battle.</p>';
         controls += "</div>";
       }
+      const faces = diceFaces(item.attackRolls, "Attack").concat(diceFaces(item.defenceRolls, "Defence")).join("");
       return '<div class="resolution"><div class="resolution-copy"><h2>' + headline + "</h2>" +
+        (faces ? '<div class="dice battle rolling">' + faces + "</div>" : "") +
         "<ul class=\"holding-list\">" + lines + "</ul>" +
         "<p>Hits " + item.attackHits + " against the defender, " + item.defenceHits + " against the attacker.</p>" +
         remain +
@@ -984,14 +994,21 @@
     }).join(", ");
   }
 
+  function diceFaces(rolls, caption) {
+    return (rolls || []).map(function (roll) {
+      return die(roll.roll, caption + " " + roll.name);
+    });
+  }
+
   function nextActionText(state) {
     const engagement = state.engagement;
+    if (engagement && engagement.status === "awaitRoll") return "Next: roll the battle dice.";
     if (engagement && engagement.status === "casualties" && engagement.pending) {
       const who = state.countries[engagement.pending.side === "defender" ? engagement.defenderId : engagement.countryId];
       return "Next: " + (who ? who.name : "A player") + " chooses " + engagement.pending.must + (engagement.pending.must === 1 ? " casualty. The turn stays with the attacker." : " casualties. The turn stays with the attacker.");
     }
     if (engagement && engagement.status === "decision") {
-      return "Next: continue the battle, retreat to a legal theatre, or auto-resolve.";
+      return "Next: roll the next round, retreat to a legal theatre, or auto-resolve the remaining rounds.";
     }
     const queue = state.orderQueue || [];
     if (queue.length) return "Next: resolve " + queue.length + " staged order" + (queue.length === 1 ? "" : "s") + ", or advance the phase.";
@@ -1126,6 +1143,48 @@
     return card("Seat", extra);
   }
 
+  function commandOverview(state, ui) {
+    const active = state.countries[state.activeCountryId];
+    if (!active) return "";
+    const faction = rules.factionById(state, active.factionId);
+    const color = faction && faction.color ? faction.color : "#c6ad7a";
+    const timeout = state.timeoutCountryId === active.id;
+    const kicker = timeout || active.control === "ai" ? "AI turn" : (active.control === "dormant" ? "No orders" : "Your turn");
+    const phase = rules.phaseOf(state);
+    const phases = (rules.PHASES || []).map(function (id) {
+      return '<li class="' + (id === phase ? "on" : "") + '">' + esc(rules.phaseLabel(id)) + "</li>";
+    }).join("");
+    const report = visibilityReport(state, active.id, ui);
+    let resources = "Industry, influence, and strength are hidden.";
+    if (report && report.resources !== "unknown") {
+      let strength = 0;
+      holdingsOf(state, active.id).forEach(function (territory) { strength += territory.forces | 0; });
+      resources = "Industry " + active.industry + " · Influence " + active.influence + " · Strength " + strength;
+    }
+    const queue = state.orderQueue || [];
+    const pending = queue.length
+      ? queue.length + " staged: " + orderLabel(state, queue[0]) + (queue.length > 1 ? "…" : "")
+      : "No staged orders";
+    const doctrine = rules.doctrineName(active.doctrine || "defensive");
+    let clock = "";
+    if (timeout) {
+      clock = '<p class="command-clock">Timeout takeover. ' + esc(doctrine) + " is finishing this turn.</p>";
+    } else if (state.settings.clockEnabled && state.clock && active.control === "human") {
+      clock = '<p class="command-clock" data-clock>Local timer <strong data-clock-time>' + clockLabel(state.clock.remaining) + "</strong>. If it expires, " + esc(doctrine) + " finishes the turn.</p>";
+    } else if (active.control === "ai") {
+      clock = '<p class="command-clock">No local timer. Fallback doctrine: ' + esc(doctrine) + ".</p>";
+    }
+    let inspect = "";
+    if (ui.inspectId && ui.inspectId !== active.id && state.countries[ui.inspectId]) {
+      inspect = '<p class="faint">Inspecting ' + esc(state.countries[ui.inspectId].name) + ". The turn stays with " + esc(active.name) + ".</p>";
+    }
+    return '<section class="command" style="--faction:' + color + '" aria-label="Active command">' +
+      '<div><p class="command-kicker">' + kicker + "</p><h2>" + esc(active.name) + "</h2><p>" + esc(faction ? faction.name : "Independent") + "</p></div>" +
+      '<div><p>' + esc(state.eraName) + " · " + esc(state.seasons[state.season] || "Spring") + " " + state.year + " · Round " + state.round + "</p><p><strong>" + esc(rules.phaseLabel(phase)) + '</strong></p><ol class="phases">' + phases + "</ol></div>" +
+      "<div><p>" + esc(resources) + "</p><p>" + esc(pending) + "</p></div>" +
+      '<div><p class="command-next">' + esc(nextActionText(state)) + "</p>" + clock + inspect + "</div></section>";
+  }
+
   function game(state, ui) {
     const actorId = actingId(state, ui);
     const actor = actorId ? state.countries[actorId] : null;
@@ -1146,7 +1205,7 @@
       if (state.settings.clockEnabled && active.control === "human") {
         const warnAt = state.clock && state.clock.warnAt || 10;
         const warn = state.clock.remaining <= warnAt ? " warn" : "";
-        status.push('<span class="pill' + warn + '" id="clock-readout">Play clock <strong>' + clockLabel(state.clock.remaining) + "</strong></span>");
+        status.push('<span class="pill' + warn + '" id="clock-readout">Play clock <strong data-clock-time>' + clockLabel(state.clock.remaining) + "</strong></span>");
       }
     }
     status.push("<span class=\"pill\">" + esc(state.seats.role) + "</span>");
@@ -1177,6 +1236,7 @@
       '<button class="btn-quiet" data-act="rules">Rules</button>' +
       "</div></header>" +
       takeover +
+      commandOverview(state, ui) +
       '<div class="stage"><div class="map-column"><div class="map-frame"><div id="map-slot"></div>' +
       '<div class="zoom-bar"><button type="button" class="btn" data-act="zoom-in" aria-label="Zoom in">+</button>' +
       '<button type="button" class="btn" data-act="zoom-out" aria-label="Zoom out">−</button>' +

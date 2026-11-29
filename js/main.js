@@ -501,7 +501,7 @@
   }
 
   function issue(action) {
-    const battle = action.type === "casualties" || action.type === "continueBattle" || action.type === "retreat" || action.type === "autoResolve";
+    const battle = action.type === "casualties" || action.type === "continueBattle" || action.type === "rollBattle" || action.type === "retreat" || action.type === "autoResolve";
     let followed = null;
     if (ui.stage && state.mode === "turn" && !battle) {
       const staged = rules.stageAction(state, action);
@@ -586,10 +586,13 @@
       pumpAi();
       return;
     }
-    const el = document.getElementById("clock-readout");
-    if (el && state.clock) {
-      el.innerHTML = "Play clock <strong>" + clockLabel(state.clock.remaining) + "</strong>";
-      el.classList.toggle("warn", state.clock.remaining <= warnAt);
+    if (state.clock) {
+      const label = clockLabel(state.clock.remaining);
+      const warn = state.clock.remaining <= warnAt;
+      document.querySelectorAll("[data-clock-time]").forEach(function (node) {
+        node.textContent = label;
+        if (node.parentElement) node.parentElement.classList.toggle("warn", warn);
+      });
     }
   }
 
@@ -817,8 +820,20 @@
       });
       issue({ type: "casualties", countryId: node.dataset.country, selection: selection });
       return;
-    } else if (act === "continue-battle" && state && state.engagement) {
-      issue({ type: "continueBattle", countryId: state.engagement.countryId });
+    } else if ((act === "roll-battle" || act === "continue-battle") && state && state.engagement) {
+      const engagement = state.engagement;
+      const key = engagement.fromId + ":" + engagement.toId + ":" + engagement.round + ":" + engagement.status;
+      if (ui.rollGuard === key || engagement.rolling) return;
+      ui.rollGuard = key;
+      if (node && node.disabled !== undefined) node.disabled = true;
+      issue({ type: "rollBattle", countryId: engagement.countryId });
+      const after = state.engagement;
+      ui.rollGuard = after ? after.fromId + ":" + after.toId + ":" + after.round + ":" + after.status : key;
+      window.setTimeout(function () {
+        const current = state && state.engagement;
+        const now = current ? current.fromId + ":" + current.toId + ":" + current.round + ":" + current.status : "";
+        if (ui.rollGuard === now || ui.rollGuard === key) ui.rollGuard = "";
+      }, 350);
       return;
     } else if (act === "retreat" && state && state.engagement) {
       issue({ type: "retreat", countryId: state.engagement.countryId, toId: node.dataset.to });
@@ -1013,6 +1028,14 @@
     loadDisplay();
     const app = document.getElementById("app");
     app.addEventListener("click", onClick);
+    app.addEventListener("keydown", function (event) {
+      const node = event.target && event.target.closest ? event.target.closest("[data-act='roll-battle']") : null;
+      if (!node || node.disabled) return;
+      if (event.key !== "Enter" && event.key !== " ") return;
+      if (event.repeat) return;
+      event.preventDefault();
+      node.click();
+    });
     app.addEventListener("change", onChange);
     app.addEventListener("input", onInput);
     document.addEventListener("keydown", onKey);
