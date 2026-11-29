@@ -403,10 +403,13 @@
           ? '<path d="M0,-5.5 L4.6,0 L0,5.5 L-4.6,0 Z" fill="#1b140e"/>'
           : '<path d="M0,-6 L1.5,-1.4 L6,-1.2 L2.4,1.6 L3.6,6 L0,3.4 L-3.6,6 L-2.4,1.6 L-6,-1.2 L-1.5,-1.4 Z" fill="#1b140e"/>';
       const kind = site.resource === "oil" ? "oil ground" : site.resource === "minerals" ? "mineral ground" : "strategic station";
-      markers += '<g class="site-mark ' + install + '" data-pin data-map data-act="select" data-id="' + site.gateway + '" data-x="' + site.x + '" data-y="' + site.y + '">' +
+      const effect = site.resource === "oil" ? "Oil +" + site.yield + " industry" : site.resource === "minerals" ? "Minerals +" + site.yield + " industry" : "Strategic +" + site.strategic;
+      markers += '<g class="site-mark ' + install + '" data-pin data-map data-act="inspect-site" data-site="' + site.id + '" data-lon="' + site.lon + '" data-lat="' + site.lat + '" data-x="' + site.x + '" data-y="' + site.y + '">' +
+        '<circle r="16" fill="transparent"/>' +
         '<circle r="8" fill="' + fill + '" stroke="#1b140e" stroke-width="1.2"/>' +
         glyph +
-        "<title>" + esc(site.name) + ". " + kind + ". " + esc(who) + ". " + install + ".</title></g>";
+        '<text y="18" text-anchor="middle">' + esc(site.name) + "</text>" +
+        "<title>" + esc(site.name) + ". " + kind + ". " + esc(who) + ". " + install + ". " + esc(effect) + ". Gateway " + esc(state.territories[site.gateway] ? state.territories[site.gateway].name : site.gateway) + ".</title></g>";
     });
     const layer = svg.querySelector("#markers");
     if (layer) layer.innerHTML = markers;
@@ -813,6 +816,227 @@
     return html;
   }
 
+  function inspectHud(state, ui) {
+    if (!ui || !ui.inspectOpen) return "";
+    const close = '<button type="button" class="btn-quiet inspect-close" data-act="close-inspect" aria-label="Close inspection">Close</button>';
+    if (ui.inspectSiteId && rules.sites && rules.sites.byId[ui.inspectSiteId]) {
+      const site = rules.sites.byId[ui.inspectSiteId];
+      const held = state.sites && state.sites[site.id];
+      const owner = held && held.ownerId ? state.countries[held.ownerId] : null;
+      const gate = state.territories[site.gateway];
+      const effect = site.resource === "oil" ? "Oil pays " + site.yield + " industry while the gateway port is supplied." : site.resource === "minerals" ? "Minerals pay " + site.yield + " industry while the gateway port is supplied." : "Strategic value " + site.strategic + " while the gateway port is supplied.";
+      const install = held && held.install ? held.install : "unclaimed";
+      return '<aside class="inspect-hud" role="dialog" aria-label="Site inspection"><div class="inspect-head"><p class="command-kicker">Inspection</p>' + close + "</div>" +
+        "<h2>" + esc(site.name) + "</h2>" +
+        "<p>" + esc(owner ? owner.name : "Unclaimed") + " · " + esc(install) + "</p>" +
+        "<p>" + esc(effect) + "</p>" +
+        "<p class=\"faint\">Reached from " + esc(gate ? gate.name : site.gateway) + ". This marker is the site, not that theatre. Inspection does not move the turn or give an order.</p></aside>";
+    }
+    const territory = state.territories[ui.inspectTheatreId];
+    if (!territory) return "";
+    const owner = state.countries[territory.ownerId];
+    if (!owner) return "";
+    const faction = rules.factionById(state, owner.factionId);
+    const report = visibilityReport(state, owner.id, ui);
+    const known = report && report.territories.filter(function (item) { return item.territoryId === territory.id; })[0];
+    const status = known ? statusWord(known.status) : "Unknown";
+    let forces = "Forces hidden.";
+    if (known && known.status !== "unknown") {
+      const types = known.units ? Object.keys(known.units).map(function (id) {
+        const spec = (rules.unitCatalogue || []).filter(function (item) { return item.id === id; })[0];
+        return (spec ? spec.name : id) + " " + known.units[id];
+      }).join(", ") : "";
+      forces = "Strength " + known.forces + (types ? " · " + types : "");
+    }
+    const money = !report || report.resources === "unknown"
+      ? "Industry and influence are hidden"
+      : "Industry " + owner.industry + " · Influence " + owner.influence + " · production " + territory.production;
+    const supplied = known && (known.status === "confirmed" || known.status === "shared")
+      ? (rules.inSupply(state, territory.id) ? "In supply" : "Out of supply")
+      : "Supply hidden";
+    const viewer = rules.viewerFor ? rules.viewerFor(state, ui) : null;
+    const viewerCountry = viewer && state.countries[viewer];
+    const treaty = report ? treatyWord(report.treaty) : "No contact";
+    const relation = viewer && viewer !== owner.id && rules.relation ? "Relation " + rules.relation(state, viewer, owner.id) + " · " : "";
+    const active = state.countries[state.activeCountryId];
+    return '<aside class="inspect-hud" role="dialog" aria-label="Country inspection"><div class="inspect-head"><p class="command-kicker">Inspection</p>' + close + "</div>" +
+      "<h2>" + esc(territory.name) + "</h2>" +
+      "<p><strong>" + esc(owner.name) + "</strong> · " + esc(faction ? faction.name : "Independent") + "</p>" +
+      "<p>Intelligence: " + esc(status) + ". " + esc(forces) + ".</p>" +
+      "<p>" + esc(money) + ". Strategic value " + territory.strategic + ".</p>" +
+      "<p>" + esc(supplied) + (owner.capital === territory.id ? " · capital" : "") + ".</p>" +
+      "<p>" + esc((viewerCountry ? viewerCountry.name + " sees this as " : "") + relation + treaty) + ".</p>" +
+      '<p class="faint">The turn stays with ' + esc(active ? active.name : "the country on the clock") + ". Inspection does not transfer control or authorize orders.</p></aside>";
+  }
+
+  function specById(id) {
+    return (rules.unitCatalogue || []).filter(function (item) { return item.id === id; })[0];
+  }
+
+  function orderDraft(state, ui, actor) {
+    const selected = ui.selectedId && state.territories[ui.selectedId];
+    if (!actor || !selected || selected.ownerId !== actor.id) return { ok: false, reason: "Select a theatre you hold." };
+    const selection = {};
+    Object.keys(ui.pick || {}).forEach(function (id) {
+      const n = ui.pick[id] | 0;
+      if (n > 0) selection[id] = n;
+    });
+    if (!Object.keys(selection).length) return { ok: false, reason: "Choose units to send." };
+    if (!ui.destId) return { ok: false, reason: "Choose a destination." };
+    const board = rules.destinations ? rules.destinations(state, selected.id) : { legal: [] };
+    const option = (board.legal || []).filter(function (item) { return item.toId === ui.destId; })[0];
+    if (!option) return { ok: false, reason: "That destination is not legal from here." };
+    let land = 0;
+    let amphib = false;
+    Object.keys(selection).forEach(function (id) {
+      const route = option.routes && option.routes[id];
+      const spec = specById(id);
+      if (spec && spec.domain === "land") land += selection[id];
+      if (route && route.amphibious && id !== "transport") amphib = true;
+    });
+    if (amphib) selection.transport = Math.max(selection.transport | 0, Math.ceil(land / 2));
+    const type = option.kind === "attack" ? "attack" : "move";
+    return {
+      ok: true,
+      option: option,
+      action: { type: type, countryId: actor.id, fromId: selected.id, toId: option.toId, selection: selection }
+    };
+  }
+
+  function qtyButtons(act, unitId, value, max, label) {
+    return '<div class="qty" role="group" aria-label="' + esc(label) + ' quantity">' +
+      '<button type="button" class="btn" data-act="' + act + '" data-unit="' + unitId + '" data-dir="down" data-max="' + max + '" aria-label="Decrease ' + esc(label) + '">−</button>' +
+      '<span class="qty-value" aria-live="polite">' + value + "</span>" +
+      '<button type="button" class="btn" data-act="' + act + '" data-unit="' + unitId + '" data-dir="up" data-max="' + max + '" aria-label="Increase ' + esc(label) + '">+</button>' +
+      '<span class="faint">of ' + max + "</span></div>";
+  }
+
+  function moveSheet(state, ui, actor, selected) {
+    const phase = rules.phaseOf(state);
+    const ready = {};
+    const movedBag = (state.moved && state.moved[selected.id]) || {};
+    Object.keys(selected.units || {}).forEach(function (id) {
+      const left = (selected.units[id] | 0) - (movedBag[id] | 0);
+      if (left > 0) ready[id] = left;
+    });
+    const board = rules.destinations ? rules.destinations(state, selected.id) : { legal: [], blocked: [] };
+    const readyIds = Object.keys(ready);
+    let body = '<section class="order-sheet"><h3>From ' + esc(selected.name) + "</h3>";
+    if (!readyIds.length) {
+      body += "<p>No unit here can still move this turn.</p></section>";
+      return body;
+    }
+    const onlySea = readyIds.every(function (id) {
+      const spec = specById(id);
+      return spec && spec.domain === "sea";
+    });
+    body += "<p>Eligible units</p>";
+    readyIds.forEach(function (id) {
+      const spec = specById(id);
+      const max = ready[id];
+      const value = Math.max(0, Math.min(max, (ui.pick && ui.pick[id]) | 0));
+      body += '<div class="qty-row"><span>' + esc(spec ? spec.name : id) + "</span>" + qtyButtons("move-qty", id, value, max, spec ? spec.name : id) + "</div>";
+    });
+    if (onlySea) body += "<p>This force is only ships. Ships follow sea lanes. They cannot move inland, and they cannot take a land theatre on their own.</p>";
+    const options = board.legal || [];
+    let select = '<option value="">Choose a destination</option>';
+    options.forEach(function (option) {
+      const kind = option.kind === "attack" ? "Attack" : "Move";
+      select += '<option value="' + option.toId + '"' + (ui.destId === option.toId ? " selected" : "") + ">" + kind + " · " + esc(option.name) + " · " + option.cost + " movement</option>";
+    });
+    body += '<label class="field">Destination<select data-field="dest">' + select + "</select></label>";
+    const draft = orderDraft(state, ui, actor);
+    if (draft.ok && draft.option) {
+      const sample = draft.option.routes[Object.keys(draft.action.selection)[0]];
+      body += "<p>Order: " + esc(draft.action.type === "attack" ? "Attack" : "Move") + " · " + esc(stackLabel(draft.action.selection)) + " · " + esc(pathNames(state, sample && sample.steps)) + ".</p>";
+    }
+    const attackAction = draft.ok ? Object.assign({}, draft.action, { type: "attack" }) : null;
+    const moveAction = draft.ok ? Object.assign({}, draft.action, { type: "move" }) : null;
+    const attackLegal = attackAction && draft.option.kind === "attack" ? rules.legalAction(state, attackAction) : { ok: false, reason: draft.ok ? "That destination is not an attack." : draft.reason };
+    const moveLegal = moveAction && draft.option.kind === "move" ? rules.legalAction(state, moveAction) : { ok: false, reason: draft.ok ? "That destination is not a friendly move." : draft.reason };
+    if (draft.ok && phase !== "combatMove" && phase !== "simulation") {
+      attackLegal.ok = false;
+      attackLegal.reason = "Attacks are issued in Combat movement. This phase is " + rules.phaseLabel(phase) + ".";
+    }
+    if (draft.ok && phase !== "noncombat" && phase !== "simulation") {
+      moveLegal.ok = false;
+      moveLegal.reason = "Ordinary movement is issued in Non-combat movement. This phase is " + rules.phaseLabel(phase) + ".";
+    }
+    const stageKind = draft.ok && draft.option.kind === "attack" ? attackLegal : moveLegal;
+    body += '<div class="row-actions">';
+    body += '<button type="button" class="btn" data-act="order-move"' + (moveLegal.ok ? "" : " disabled") + ">Move</button>";
+    body += '<button type="button" class="btn" data-act="order-attack"' + (attackLegal.ok ? "" : " disabled") + ">Attack</button>";
+    body += '<button type="button" class="btn" data-act="order-stage"' + (draft.ok && stageKind.ok ? "" : " disabled") + ">Stage order</button>";
+    body += "</div>";
+    if (!moveLegal.ok) body += '<p class="faint">Move: ' + esc(moveLegal.reason) + "</p>";
+    if (!attackLegal.ok) body += '<p class="faint">Attack: ' + esc(attackLegal.reason) + "</p>";
+    if (!(draft.ok && stageKind.ok)) body += '<p class="faint">Stage order keeps the same units and destination and does not resolve it.</p>';
+    if ((board.blocked || []).length) {
+      body += "<details class=\"closed-routes\"><summary>" + board.blocked.length + " destinations are closed</summary>";
+      board.blocked.slice(0, 8).forEach(function (option) {
+        body += "<p>" + esc(option.name) + ": " + esc(option.reason) + "</p>";
+      });
+      body += "</details>";
+    }
+    body += "</section>";
+    return body;
+  }
+
+  function purchaseMax(state, actor, territory, spec) {
+    if (!territory || territory.ownerId !== actor.id || !spec) return 0;
+    if (!rules.inSupply(state, territory.id)) return 0;
+    const probe = rules.legalAction(state, { type: "reinforce", countryId: actor.id, territoryId: territory.id, unitId: spec.id, amount: 1 });
+    if (!probe.ok && probe.reason && probe.reason.indexOf("remains") === -1 && probe.reason.indexOf("costs") === -1) return 0;
+    const purse = rules.spendable(state, actor);
+    if (purse.industry < spec.cost) return 0;
+    return Math.floor(purse.industry / spec.cost);
+  }
+
+  function purchaseSheet(state, ui, actor, selected) {
+    const phase = rules.phaseOf(state);
+    const purse = rules.spendable(state, actor);
+    let body = '<section class="order-sheet"><h3>Purchase</h3>';
+    body += "<p>Industry " + actor.industry + ". Staged orders reserve " + purse.reserved.industry + ". Remaining " + Math.max(0, purse.industry) + ".</p>";
+    if (phase !== "purchase" && phase !== "simulation") {
+      body += "<p class=\"faint\">Purchases are made in Purchase and repair. This phase is " + esc(rules.phaseLabel(phase)) + ".</p></section>";
+      return body;
+    }
+    if (selected.ownerId !== actor.id) {
+      body += "<p class=\"faint\">Select one of your theatres to buy into it.</p></section>";
+      return body;
+    }
+    (rules.unitCatalogue || []).forEach(function (spec) {
+      const max = purchaseMax(state, actor, selected, spec);
+      const raw = (ui.buyQty && ui.buyQty[spec.id]) | 0;
+      const value = max < 1 ? 0 : Math.max(0, Math.min(max, raw));
+      const cost = spec.cost * value;
+      const action = { type: "reinforce", countryId: actor.id, territoryId: selected.id, unitId: spec.id, amount: Math.max(1, value) };
+      const probe = rules.legalAction(state, action);
+      const verdict = value > 0 ? probe : { ok: false, reason: probe.ok ? "Choose a quantity. The total is shown before anything is spent." : probe.reason };
+      const coast = spec.domain === "sea" && max < 1 ? " Ships need a coast on this theatre." : "";
+      body += '<div class="qty-row"><span>' + esc(spec.name) + " · " + spec.cost + " each</span>" +
+        qtyButtons("buy-qty", spec.id, value, max, spec.name) +
+        "<span>" + (value ? cost + " industry" : "0") + "</span>" +
+        '<button type="button" class="btn" data-act="buy" data-unit="' + spec.id + '" data-count="' + value + '"' + (verdict.ok ? "" : " disabled") + ">Buy</button>" +
+        '<button type="button" class="btn" data-act="stage-buy" data-unit="' + spec.id + '" data-count="' + value + '"' + (verdict.ok ? "" : " disabled") + ">Stage purchase</button></div>";
+      if (!verdict.ok) body += '<p class="faint">' + esc(spec.name) + ": " + esc(verdict.reason) + coast + "</p>";
+    });
+    body += '<p class="faint">Plus and minus only change the quantity. Buy and Stage purchase are the actions that spend industry.</p></section>';
+    return body;
+  }
+
+  function queueSheet(state) {
+    const queue = state.orderQueue || [];
+    if (!queue.length || state.mode !== "turn") return "";
+    let body = '<section class="order-sheet"><h3>Staged orders</h3><p class="faint">These are not resolved until you choose Resolve staged orders, advance the phase, or the clock executes them. Amend returns one to the sheet.</p>';
+    body += queue.map(function (action, index) {
+      const who = action.countryId && state.countries[action.countryId] ? state.countries[action.countryId].name + " · " : "";
+      return '<div class="queue-row"><span>' + esc(who + orderLabel(state, action)) + '</span><button type="button" class="btn" data-act="amend-order" data-index="' + index + '">Amend</button><button type="button" class="btn-quiet" data-act="unstage" data-index="' + index + '">Remove</button></div>';
+    }).join("");
+    body += '<div class="row-actions"><button type="button" class="btn" data-act="commit">Resolve staged orders</button><button type="button" class="btn-quiet" data-act="clear-queue">Clear</button></div></section>';
+    return body;
+  }
+
   function ordersCard(state, ui, actor) {
     if (state.seats.role === "strategist") {
       const buttons = rules.PROFILES.map(function (profile) {
@@ -875,50 +1099,9 @@
         body += "<p>This human's forces and resources stay hidden until they take the keyboard. Inspection does not change whose turn it is.</p>";
       } else {
       const catalogue = rules.unitCatalogue || [];
-      const shown = Math.max(1, ui.amount | 0);
       const gate = rules.canActAs(state, actor.id);
-      if (!state.engagement && selected.ownerId === actor.id) {
-        const board = rules.destinations ? rules.destinations(state, selected.id) : { legal: [], blocked: [] };
-        const quick = [];
-        const phaseNow = rules.phaseOf(state);
-        board.legal.forEach(function (option) {
-          if (phaseNow === "combatMove" && option.kind !== "attack") return;
-          if (phaseNow === "noncombat" && option.kind !== "move") return;
-          if (phaseNow !== "combatMove" && phaseNow !== "noncombat" && phaseNow !== "simulation") return;
-          const verb = option.kind === "attack" ? "Attack" : "Move";
-          Object.keys(option.units).forEach(function (unitId) {
-            const spec = catalogue.filter(function (item) { return item.id === unitId; })[0];
-            if (!spec) return;
-            const count = Math.max(1, Math.min(shown, option.units[unitId] | 0));
-            const route = option.routes[unitId];
-            const selection = {};
-            selection[unitId] = count;
-            let label = verb + " " + shortName(option.toId) + " · " + count + " " + spec.name;
-            if (route.amphibious && unitId !== "transport") {
-              selection.transport = Math.max(1, Math.ceil(count / 2));
-              label += " with Transport";
-            }
-            const detail = verb + " " + count + " " + spec.name + " to " + option.name + ", " + route.distance + " movement, " + pathNames(state, route.steps);
-            const action = option.kind === "attack"
-              ? { type: "attack", countryId: actor.id, fromId: selected.id, toId: option.toId, selection: selection }
-              : { type: "move", countryId: actor.id, fromId: selected.id, toId: option.toId, selection: selection };
-            const verdict = rules.legalAction(state, action);
-            const ok = gate.ok && verdict.ok;
-            const act = option.kind === "attack" ? "attack" : "move";
-            quick.push('<button class="btn quick ' + option.kind + '" data-act="' + act + '" data-to="' + option.toId + '" data-unit="' + unitId + '" data-count="' + count + '" title="' + esc(detail) + '"' + (ok ? "" : " disabled") + ">" + esc(label) + "</button>");
-          });
-        });
-        if (quick.length) body += '<div class="quick-moves">' + quick.join("") + "</div>";
-        else body += '<p class="faint">No legal move leaves this theatre.</p>';
-        if (board.blocked.length) {
-          body += "<details class=\"closed-routes\"><summary>" + board.blocked.length + " destinations are closed</summary>";
-          board.blocked.slice(0, 8).forEach(function (option) {
-            body += "<p>" + esc(shortName(option.toId)) + ": " + esc(option.reason) + "</p>";
-          });
-          if (board.blocked.length > 8) body += "<p>" + (board.blocked.length - 8) + " more are out of reach.</p>";
-          body += "</details>";
-        }
-      }
+      if (!state.engagement && selected.ownerId === actor.id) body += moveSheet(state, ui, actor, selected);
+      if (selected.ownerId === actor.id) body += purchaseSheet(state, ui, actor, selected);
       if (rules.phaseOf(state) === "mobilize" && selected.ownerId === actor.id) {
         const bag = (state.purchased && state.purchased[actor.id]) || {};
         Object.keys(bag).forEach(function (unitId) {
@@ -928,16 +1111,8 @@
           body += buttonOrWhy("place", "Place " + (spec ? spec.name : unitId) + " here", gate.ok && place.ok, gate.ok ? place.reason : gate.reason, null, null, ' data-unit="' + unitId + '" data-count="1"');
         });
       }
-      body += '<label class="field">How many of a type <strong id="amount-label">' + shown + '</strong><input id="amount" type="range" min="1" max="8" value="' + Math.min(shown, 8) + '"></label>';
       const fortify = rules.legalAction(state, { type: "fortify", countryId: actor.id, territoryId: selected.id });
-      body += '<details class="build-orders"><summary>Build, fortify, port, base</summary><div class="stack">';
-      if (selected.ownerId === actor.id) {
-        catalogue.forEach(function (spec) {
-          const reinforce = rules.legalAction(state, { type: "reinforce", countryId: actor.id, territoryId: selected.id, unitId: spec.id, amount: 1 });
-          if (!reinforce.ok && spec.domain === "sea") return;
-          body += buttonOrWhy("reinforce", "Buy " + spec.name + " (" + spec.cost + " industry)", gate.ok && reinforce.ok, gate.ok ? reinforce.reason : gate.reason, null, null, ' data-unit="' + spec.id + '" data-count="1"');
-        });
-      }
+      body += '<details class="build-orders"><summary>Fortify, port, base</summary><div class="stack">';
       body += buttonOrWhy("fortify", "Fortify (3 industry)", gate.ok && fortify.ok, gate.ok ? fortify.reason : gate.reason);
       if (selected.ownerId === actor.id && rules.sites) {
         const port = rules.legalAction(state, { type: "port", countryId: actor.id, territoryId: selected.id });
@@ -952,22 +1127,10 @@
         });
       }
       body += "</div></details>";
-      if (ownOrders && selected.ownerId === actor.id && selected.id === actor.capital && selected.forces > 0 && (ui.amount | 0) >= selected.forces) {
-        body += '<p class="notice">That order would leave the capital with no garrison.</p>';
-      }
       }
     }
+    body += queueSheet(state);
     if (state.mode === "turn") {
-      body += '<label class="checks"><span><input type="checkbox" data-field="stage"' + (ui.stage ? " checked" : "") + "> Stage instead of resolving now</span></label>";
-      body += '<p class="faint">Staged orders stay visible with the country that issued them. They resolve when you advance this phase, or if the local clock is set to execute them.</p>';
-      const queue = state.orderQueue || [];
-      if (queue.length) {
-        body += queue.map(function (action, index) {
-          const who = action.countryId && state.countries[action.countryId] ? state.countries[action.countryId].name + " · " : "";
-          return '<div class="queue-row"><span></span><span>' + esc(who + orderLabel(state, action)) + '</span><button class="btn-quiet" data-act="unstage" data-index="' + index + '">Remove</button></div>';
-        }).join("");
-        body += '<div class="row-actions"><button class="btn" data-act="commit">Resolve staged orders</button><button class="btn-quiet" data-act="clear-queue">Clear</button></div>';
-      }
       const phaseNow = rules.phaseOf(state);
       const phases = (rules.PHASES || []).map(function (id) {
         return '<li class="' + (id === phaseNow ? "on" : "") + '">' + esc(rules.phaseLabel(id)) + "</li>";
@@ -1237,7 +1400,7 @@
       "</div></header>" +
       takeover +
       commandOverview(state, ui) +
-      '<div class="stage"><div class="map-column"><div class="map-frame"><div id="map-slot"></div>' +
+      '<div class="stage"><div class="map-column"><div class="map-frame">' + inspectHud(state, ui) + '<div id="map-slot"></div>' +
       '<div class="zoom-bar"><button type="button" class="btn" data-act="zoom-in" aria-label="Zoom in">+</button>' +
       '<button type="button" class="btn" data-act="zoom-out" aria-label="Zoom out">−</button>' +
       '<button type="button" class="btn" data-act="zoom-fit" aria-label="Fit the world">Fit</button>' +
@@ -1364,7 +1527,7 @@
       "<p>FAULTLINES keeps treaty visibility. You see your own stacks exactly. An ally shares them. A cordial neighbour shares strength and withholds types. A neighbour you do not share with is an estimate. Anything farther is unknown, until a battle puts the units that actually rolled on the table.</p>" +
       "<h3>Map</h3><p>The drawing is Natural Earth 1:10m coastlines and modern country borders, which are in the public domain. Sixteen theatre colours sit on that map. They are the spaces the rules use. Zoom and pan do not change adjacency, supply, or combat.</p>" +
       "<h3>Display</h3><p>The bar under the map stays off the board. One draws one model of each unit type present. Many draws up to three of that type. Names switch from a short label to the theatre name as you zoom in, then give way to city labels. Sea lanes, the grid, and the exploration sites can be hidden. Side and Top change the piece view. Display does not change the stacks.</p>" +
-      "<h3>Position</h3><p>The top of the table shows industry, influence, and strength for the country on the clock. The side lists quick moves for the selected theatre and the notes from this turn. Position, the other countries, and diplomacy stay one step further down. Industry pays for new units and fortify. Influence pays for allegiance and opening hostilities. A theatre out of supply is listed and adds nothing to income.</p>" +
+      "<h3>Position</h3><p>The top of the table shows industry, influence, and strength for the country on the clock. Click a theatre to inspect it without taking its turn. The side lists Move, Attack, and Stage order for the selected theatre, and the notes from this turn. Position, the other countries, and diplomacy stay one step further down. Industry pays for new units and fortify. A quantity change does not spend it; Buy and Stage purchase do. Influence pays for allegiance and opening hostilities. A theatre out of supply is listed and adds nothing to income.</p>" +
       "<h3>Turn</h3><p>A turn has six phases: purchase and repair, combat movement, resolve combat, non-combat movement, place units, then collect income and hand off. Only the orders for the current phase are legal. You advance with Next phase. The queued list names the country that issued each order.</p>" +
       "<h3>Resources</h3><ul><li>Each country opens with one income. Later income is collected in the collect phase, or each spring in timeline mode. The stockpile caps at 12.</li><li>Buying a unit spends industry in the purchase phase. It arrives in the place phase, on a supplied theatre you own. Ships need a coast.</li><li>Fortify costs 3 industry and adds 1 defence, to a maximum of 3.</li><li>Influence rises by 1 when income is collected, to a maximum of 6. Allegiance costs 2. Opening hostilities costs 1.</li></ul>" +
       "<h3>Supply</h3><p>A territory is in supply when you can trace a path of your own territories, including sea lanes, back to your capital. Out of supply, it produces nothing, cannot be reinforced, and cannot attack. Its defence rolls take −1. If the capital falls, the country is conquered and its other territories transfer.</p>" +
@@ -1405,7 +1568,7 @@
     return '<div class="modal-back">' + inner + "</div>";
   }
 
-  const api = { setup: setup, game: game, actingId: actingId, mapSvg: mapSvg, paintMap: paintMap, syncMapZoom: syncMapZoom };
+  const api = { setup: setup, game: game, actingId: actingId, mapSvg: mapSvg, paintMap: paintMap, syncMapZoom: syncMapZoom, orderDraft: orderDraft };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   g.FLRender = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

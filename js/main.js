@@ -40,6 +40,12 @@
     selectedId: "british-isles",
     amount: 1,
     stage: false,
+    inspectOpen: false,
+    inspectTheatreId: "",
+    inspectSiteId: "",
+    destId: "",
+    pick: {},
+    buyQty: {},
     diploTarget: "italy",
     diploFaction: "entente",
     commandId: null,
@@ -194,7 +200,7 @@
 
     frame.addEventListener("pointerdown", function (event) {
       if (event.button !== 0) return;
-      if (event.target.closest(".zoom-bar")) return;
+      if (event.target.closest(".zoom-bar, .inspect-hud")) return;
       stopCamera();
       pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       frame.setPointerCapture(event.pointerId);
@@ -500,15 +506,16 @@
     return Math.max(1, Math.min(amount, territory && territory.forces ? territory.forces : 1));
   }
 
-  function issue(action) {
+  function issue(action, opts) {
+    opts = opts || {};
     const battle = action.type === "casualties" || action.type === "continueBattle" || action.type === "rollBattle" || action.type === "retreat" || action.type === "autoResolve";
     let followed = null;
-    if (ui.stage && state.mode === "turn" && !battle) {
-      const staged = rules.stageAction(state, action);
-      ui.notice = staged.ok ? "Staged. It resolves when you end the turn or the clock executes the queue." : staged.reason;
-      if (staged.ok) followed = action;
+    let result;
+    if (opts.stage && state.mode === "turn" && !battle) {
+      result = rules.stageAction(state, action);
+      ui.notice = result.ok ? "Staged. It is not resolved until you resolve the queue or advance the phase." : result.reason;
     } else {
-      const result = rules.applyAction(state, action, rng);
+      result = rules.applyAction(state, action, rng);
       ui.notice = result.ok ? "" : result.reason;
       if (result.ok) {
         ui.hideSeq = 0;
@@ -518,6 +525,33 @@
     autosave();
     draw();
     if (followed) followOrder(followed);
+    return result;
+  }
+
+  function stepCount(current, max, dir) {
+    const cap = Math.max(0, max | 0);
+    let n = current | 0;
+    if (cap < 1) return 0;
+    if (n < 0) n = 0;
+    if (n > cap) n = cap;
+    if (dir === "up") return n >= cap ? 0 : n + 1;
+    return n <= 0 ? cap : n - 1;
+  }
+
+  function openInspect(id) {
+    const picked = state.territories[id];
+    if (!picked) return;
+    ui.inspectOpen = true;
+    ui.inspectSiteId = "";
+    ui.inspectTheatreId = id;
+    ui.inspectId = picked.ownerId;
+    const actorId = renderApi.actingId(state, ui);
+    if (actorId && picked.ownerId === actorId && ui.selectedId !== id) {
+      ui.selectedId = id;
+      ui.destId = "";
+      ui.pick = {};
+    } else if (actorId && picked.ownerId === actorId) ui.selectedId = id;
+    ui.notice = "";
   }
 
   function pumpAi() {
@@ -645,14 +679,14 @@
     }
     const node = event.target.closest("[data-act]");
     if (!node) {
-      const territory = event.target.closest("[data-id]");
+      const territory = event.target.closest(".territory");
       if (territory && state && ui.screen === "game") {
-        ui.selectedId = territory.getAttribute("data-id");
-        const picked = state.territories[ui.selectedId];
-        if (picked) ui.amount = Math.max(1, picked.forces || 1);
-        ui.notice = "";
-        ui.cameraHeld = false;
-        ui.frameOnDraw = ui.selectedId;
+        openInspect(territory.getAttribute("data-id"));
+        draw();
+        return;
+      }
+      if (state && ui.inspectOpen && event.target.closest(".map-frame") && !event.target.closest(".inspect-hud")) {
+        ui.inspectOpen = false;
         draw();
       }
       return;
@@ -716,9 +750,23 @@
       }
     } else if (act === "inspect" && state) {
       ui.inspectId = node.dataset.country || "";
+      const country = state.countries[ui.inspectId];
+      ui.inspectOpen = true;
+      ui.inspectSiteId = "";
+      ui.inspectTheatreId = country ? country.capital : "";
+    } else if (act === "inspect-site" && state) {
+      ui.inspectOpen = true;
+      ui.inspectSiteId = node.dataset.site || "";
+      ui.inspectTheatreId = "";
+    } else if (act === "close-inspect") {
+      ui.inspectOpen = false;
+      ui.inspectSiteId = "";
     } else if (act === "locate" && state) {
-      ui.selectedId = node.dataset.id;
+      openInspect(node.dataset.id);
       ui.highlightType = node.dataset.type || "";
+    } else if (act === "buy-qty" || act === "move-qty") {
+      const bag = act === "buy-qty" ? (ui.buyQty = ui.buyQty || {}) : (ui.pick = ui.pick || {});
+      bag[node.dataset.unit] = stepCount(bag[node.dataset.unit], Number(node.dataset.max) || 0, node.dataset.dir);
     } else if (act === "highlight-type") {
       ui.highlightType = node.dataset.type || "";
     } else if (act === "reveal-turn" && state) {
@@ -869,8 +917,54 @@
       ui.cameraHeld = false;
       frameTurn();
       return;
-    } else if (act === "clear-queue" && state) state.orderQueue = [];
-    else if (act === "unstage" && state) state.orderQueue.splice(Number(node.dataset.index), 1);
+    }     else if (act === "clear-queue" && state) state.orderQueue = [];
+    else if (act === "unstage" && state) {
+      state.orderQueue.splice(Number(node.dataset.index), 1);
+      ui.notice = "Removed from the staged orders. It was not resolved.";
+    } else if (act === "amend-order" && state) {
+      const index = Number(node.dataset.index);
+      const queued = (state.orderQueue || [])[index];
+      if (queued) {
+        state.orderQueue.splice(index, 1);
+        if (queued.territoryId) openInspect(queued.territoryId);
+        if (queued.fromId) openInspect(queued.fromId);
+        if (queued.toId) ui.destId = queued.toId;
+        if (queued.selection) ui.pick = Object.assign({}, queued.selection);
+        if (queued.type === "reinforce") {
+          ui.buyQty = ui.buyQty || {};
+          ui.buyQty[queued.unitId || "infantry"] = queued.amount | 0;
+        }
+        ui.notice = "Returned to the order sheet. It has not been resolved.";
+      }
+    } else if ((act === "buy" || act === "stage-buy") && state) {
+      const actorId = renderApi.actingId(state, ui);
+      const territory = state.territories[ui.selectedId];
+      const unitId = node.dataset.unit || "infantry";
+      const amount = Number(node.dataset.count) || 0;
+      if (!actorId || !territory) ui.notice = "Select a theatre you hold.";
+      else {
+        const action = { type: "reinforce", countryId: actorId, territoryId: territory.id, unitId: unitId, amount: amount };
+        const check = rules.legalAction(state, action);
+        if (!check.ok) ui.notice = check.reason;
+        else {
+          if (ui.buyQty) ui.buyQty[unitId] = 0;
+          issue(action, { stage: act === "stage-buy" });
+          return;
+        }
+      }
+    } else if ((act === "order-move" || act === "order-attack" || act === "order-stage") && state) {
+      const actorId = renderApi.actingId(state, ui);
+      const actor = actorId && state.countries[actorId];
+      const draft = renderApi.orderDraft(state, ui, actor);
+      if (!draft.ok) ui.notice = draft.reason;
+      else {
+        const action = Object.assign({}, draft.action);
+        if (act === "order-move") action.type = "move";
+        if (act === "order-attack") action.type = "attack";
+        issue(action, { stage: act === "order-stage" });
+        return;
+      }
+    }
     else if ((act === "escort" || act === "reopen") && state) {
       const actorId = renderApi.actingId(state, ui);
       issue({ type: act, countryId: actorId, laneId: node.dataset.lane });
@@ -950,6 +1044,7 @@
       ui.setup.allowStrategists = event.target.checked;
       if (!ui.setup.allowStrategists && ui.setup.role === "strategist") ui.setup.role = "player";
     } else if (field === "stage") ui.stage = event.target.checked;
+    else if (field === "dest") ui.destId = event.target.value;
     else if (field === "diplo-target") ui.diploTarget = event.target.value;
     else if (field === "diplo-faction") ui.diploFaction = event.target.value;
     else if (field === "command") ui.commandId = event.target.value;
@@ -974,6 +1069,12 @@
   }
 
   function onKey(event) {
+    if (event.key === "Escape" && ui.inspectOpen) {
+      ui.inspectOpen = false;
+      ui.inspectSiteId = "";
+      draw();
+      return;
+    }
     const tag = event.target && event.target.tagName;
     if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
     if (state && ui.screen === "game" && (event.key === "+" || event.key === "=" || event.key === "-" || event.key === "_" || event.key === "0")) {

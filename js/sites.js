@@ -60,6 +60,7 @@
     byId: byId,
     coastal: coastal,
     forGateway: forGateway,
+    project: project,
     PORT_COST: 4,
     BASE_COST: 3,
     EXPLORE_COST: 3

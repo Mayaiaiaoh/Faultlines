@@ -285,6 +285,31 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
   pointer-events: none;
 }
 .map-note { margin: 6px 16px 0; color: var(--faint); font-size: 12px; }
+.inspect-hud {
+  position: absolute;
+  left: 12px;
+  bottom: 58px;
+  z-index: 5;
+  width: min(380px, calc(100% - 24px));
+  max-height: 48%;
+  overflow: auto;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #15211c;
+  color: #f4ecdc;
+  box-shadow: var(--shadow);
+}
+.inspect-hud h2 { margin: 0; color: #f4ecdc; font-size: 20px; }
+.inspect-hud p { margin: 4px 0 0; font-size: 13px; }
+.inspect-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.inspect-close { color: #f4ecdc; }
+.order-sheet { margin: 8px 0; padding-top: 8px; border-top: 1px solid var(--line); }
+.order-sheet h3 { margin: 0 0 6px; font-size: 15px; }
+.qty-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
+.qty { display: inline-flex; align-items: center; gap: 4px; }
+.qty-value { min-width: 1.4em; text-align: center; font-weight: 700; }
+.queue-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; }
 
 .resolution {
   margin: 0 0 10px;

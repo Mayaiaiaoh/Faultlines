@@ -4,6 +4,8 @@ const map = require("../js/map");
 const scenarios = require("../js/scenarios");
 const rules = require("../js/rules");
 const ai = require("../js/ai");
+const sites = require("../js/sites");
+const render = require("../js/render");
 
 const failures = [];
 function assert(cond, msg) {
@@ -724,6 +726,95 @@ takeover.countries.germany.control = "ai";
 const finished = rules.applyAction(takeover, { type: "autoResolve", countryId: "germany" }, { d6: function () { return 1; } }, { fromAi: true });
 assert(finished.ok, finished.reason || "timeout resolve");
 assert(takeover.log.some(function (line) { return /AI roll/.test(line.text); }), "a timeout takeover is labelled AI roll");
+
+assert(sites.list.length === 14, "fourteen strategic sites");
+sites.list.forEach(function (site) {
+  const at = sites.project(site.lon, site.lat);
+  const land = map.point(site.gateway, "land");
+  const dist = Math.hypot(site.x - land.x, site.y - land.y);
+  assert(site.x === at.x && site.y === at.y, site.id + " keeps its own projected coordinate");
+  assert(dist > 40, site.id + " is not placed on the gateway theatre");
+});
+assert(sites.byId.azores.x < map.point("british-isles", "land").x, "Azores sits west of the British Isles");
+assert(sites.byId.falklands.y > map.point("latin-america", "land").y, "Falkland Shelf sits south of Latin America");
+assert(sites.byId.chagos.x < map.point("oceania", "land").x, "Chagos sits west of Oceania");
+
+const budget = playerState({ playerCountryId: "germany" });
+budget.phase = "purchase";
+budget.countries.germany.control = "human";
+budget.activeCountryId = "germany";
+const purse = budget.countries.germany.industry;
+const infantryMax = Math.floor(rules.spendable(budget, budget.countries.germany).industry / 2);
+assert(infantryMax === Math.floor(purse / 2) && infantryMax >= 1, "infantry maximum follows remaining industry");
+assert(rules.legalAction(budget, { type: "reinforce", countryId: "germany", territoryId: "germany", unitId: "infantry", amount: infantryMax }).ok, "the affordable maximum is legal");
+assert(!rules.legalAction(budget, { type: "reinforce", countryId: "germany", territoryId: "germany", unitId: "infantry", amount: infantryMax + 1 }).ok, "one past the maximum is refused");
+assert(!rules.legalAction(budget, { type: "reinforce", countryId: "germany", territoryId: "germany", unitId: "infantry", amount: 8 }).ok, "a quantity of 8 is refused when industry cannot pay it");
+const stagedInfantry = rules.stageAction(budget, { type: "reinforce", countryId: "germany", territoryId: "germany", unitId: "infantry", amount: 2 });
+assert(stagedInfantry.ok, stagedInfantry.reason || "stage two infantry");
+assert(budget.countries.germany.industry === purse, "staging a purchase does not spend industry");
+const overBudget = rules.stageAction(budget, { type: "reinforce", countryId: "germany", territoryId: "germany", unitId: "artillery", amount: 1 });
+assert(!overBudget.ok, "a second staged purchase that exceeds the budget is rejected");
+assert(budget.orderQueue.length === 1, "the rejected purchase stays out of the queue");
+
+const heldAttack = playerState();
+heldAttack.countries.germany.control = "human";
+heldAttack.activeCountryId = "germany";
+const stagedHit = rules.stageAction(heldAttack, {
+  type: "attack",
+  countryId: "germany",
+  fromId: "germany",
+  toId: "france",
+  selection: { infantry: 1 }
+});
+assert(stagedHit.ok, stagedHit.reason || "stage an attack");
+assert(!heldAttack.engagement, "staging an attack does not resolve it");
+assert(heldAttack.territories.france.ownerId === "france", "the destination is unchanged");
+heldAttack.orderQueue.splice(0, 1);
+assert(!heldAttack.engagement && heldAttack.orderQueue.length === 0, "removing the staged attack leaves the battle unopened");
+
+const shipBoard = rules.destinations(playerState(), "british-isles");
+assert(shipBoard.legal.every(function (option) { return option.toId !== "germany"; }), "a ship force has no move onto Germany");
+const sheetUi = {
+  screen: "game",
+  selectedId: "british-isles",
+  inspectOpen: true,
+  inspectTheatreId: "france",
+  inspectSiteId: "",
+  inspectId: "france",
+  destId: "",
+  pick: { destroyer: 1 },
+  buyQty: { infantry: 0 },
+  amount: 1,
+  display: { pieces: "many", sites: true, camera: true },
+  map: { x: 0, y: 0, k: 1 },
+  modal: null
+};
+const shipState = playerState();
+shipState.phase = "noncombat";
+shipState.countries.britain.control = "human";
+shipState.activeCountryId = "britain";
+const shipPage = render.game(shipState, sheetUi);
+assert(shipPage.indexOf("This force is only ships") !== -1, "the order sheet explains a ship-only force");
+assert(shipPage.indexOf("Close inspection") !== -1, "inspection has a close button");
+assert(shipPage.indexOf("does not transfer control") !== -1, "inspection stays off the turn");
+assert(shipPage.indexOf(">United Kingdom<") !== -1 || shipPage.indexOf("United Kingdom") !== -1, "the clock stays with the active country");
+const buyState = playerState({ playerCountryId: "germany" });
+buyState.phase = "purchase";
+buyState.countries.germany.control = "human";
+buyState.activeCountryId = "germany";
+const buyPage = render.game(buyState, Object.assign({}, sheetUi, {
+  selectedId: "germany",
+  inspectOpen: false,
+  inspectTheatreId: "",
+  inspectId: "",
+  pick: {},
+  buyQty: { infantry: 0 }
+}));
+assert(buyPage.indexOf('data-act="buy-qty"') !== -1, "purchases use quantity buttons");
+assert(buyPage.indexOf('type="range"') === -1, "the purchase slider is gone");
+assert(buyPage.indexOf(">Buy</button>") !== -1, "Buy is an explicit action");
+const zeroBuy = buyPage.split('data-act="buy"')[1] || "";
+assert(zeroBuy.indexOf("disabled") !== -1, "quantity 0 cannot buy");
 
 if (failures.length) {
   console.error(failures.join("\n"));

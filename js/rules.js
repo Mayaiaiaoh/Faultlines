@@ -854,6 +854,34 @@
     return { ok: true };
   }
 
+  function queuedSpend(state, countryId) {
+    let industry = 0;
+    let influence = 0;
+    (state.orderQueue || []).forEach(function (action) {
+      if (!action || action.countryId !== countryId) return;
+      if (action.type === "reinforce") {
+        const spec = units.byId[action.unitId || "infantry"];
+        industry += (spec ? spec.cost : 0) * Math.max(0, action.amount | 0);
+      } else if (action.type === "fortify") industry += 3;
+      else if (action.type === "port") industry += sites.PORT_COST;
+      else if (action.type === "base") industry += sites.BASE_COST;
+      else if (action.type === "explore") industry += sites.EXPLORE_COST;
+      else if (action.type === "allegiance") influence += 2;
+      else if (action.type === "openHostilities") influence += 1;
+      else if (action.type === "reopen") influence += 2;
+    });
+    return { industry: industry, influence: influence };
+  }
+
+  function spendable(state, actor) {
+    const reserved = queuedSpend(state, actor.id);
+    return {
+      industry: actor.industry - reserved.industry,
+      influence: actor.influence - reserved.influence,
+      reserved: reserved
+    };
+  }
+
   function legalAction(state, action) {
     if (!action || !action.type) return { ok: false, reason: "That order is empty." };
     if (state.engagement && action.type !== "casualties" && action.type !== "continueBattle" && action.type !== "retreat" && action.type !== "autoResolve" && action.type !== "rollBattle") {
@@ -885,7 +913,12 @@
       if (!inSupply(state, territory.id)) return { ok: false, reason: territory.name + " is out of supply." };
       if (!units.canPlace(unitId, territory.id)) return { ok: false, reason: spec.name + " needs a coast." };
       if (amount < 1) return { ok: false, reason: "Choose at least one unit." };
-      if (actor.industry < spec.cost * amount) return { ok: false, reason: spec.name + " costs " + spec.cost + " industry. You have " + actor.industry + "." };
+      const purse = spendable(state, actor);
+      const cost = spec.cost * amount;
+      if (purse.industry < cost) {
+        const staged = purse.reserved.industry ? " Staged orders already reserve " + purse.reserved.industry + "." : "";
+        return { ok: false, reason: amount + " " + spec.name + " costs " + cost + " industry. " + Math.max(0, purse.industry) + " remains." + staged };
+      }
       return { ok: true };
     }
     if (action.type === "fortify") {
@@ -893,7 +926,8 @@
       if (!territory || territory.ownerId !== actor.id) return { ok: false, reason: "Fortify a territory you own." };
       if (!inSupply(state, territory.id)) return { ok: false, reason: territory.name + " is out of supply." };
       if (territory.defence >= 3) return { ok: false, reason: "Defence is already at 3." };
-      if (actor.industry < 3) return { ok: false, reason: "Fortify costs 3 industry. You have " + actor.industry + "." };
+      const fortPurse = spendable(state, actor);
+      if (fortPurse.industry < 3) return { ok: false, reason: "Fortify costs 3 industry. " + Math.max(0, fortPurse.industry) + " remains." };
       return { ok: true };
     }
     if (action.type === "casualties" || action.type === "continueBattle" || action.type === "rollBattle" || action.type === "retreat" || action.type === "autoResolve") {
@@ -952,7 +986,7 @@
       if (target.id === actor.id) return { ok: false, reason: "You cannot open hostilities with yourself." };
       if (sameFaction(state, actor.id, target.id)) return { ok: false, reason: "You share an allegiance." };
       if (hostile(state, actor.id, target.id)) return { ok: false, reason: "Hostilities are already open." };
-      if (actor.influence < 1) return { ok: false, reason: "Opening hostilities costs 1 influence." };
+      if (spendable(state, actor).influence < 1) return { ok: false, reason: "Opening hostilities costs 1 influence." };
       if (!borders(state, actor.id, target.id)) return { ok: false, reason: "You can open hostilities only with a neighbour." };
       return { ok: true };
     }
@@ -963,7 +997,7 @@
       if (target.id === actor.id) return { ok: false, reason: "Choose another country." };
       if (!faction) return { ok: false, reason: "Unknown allegiance." };
       if (target.factionId === faction.id) return { ok: false, reason: target.name + " is already " + faction.name + "." };
-      if (actor.influence < 2) return { ok: false, reason: "An allegiance proposal costs 2 influence." };
+      if (spendable(state, actor).influence < 2) return { ok: false, reason: "An allegiance proposal costs 2 influence." };
       if (!borders(state, actor.id, target.id) && relation(state, actor.id, target.id) < 0) {
         return { ok: false, reason: "You need a shared border, or a relation that is not hostile." };
       }
@@ -975,7 +1009,7 @@
       if (!sites.coastal(territory.id)) return { ok: false, reason: territory.name + " has no coast to harbour a port." };
       if (!inSupply(state, territory.id)) return { ok: false, reason: territory.name + " is out of supply." };
       if (state.ports && state.ports[territory.id]) return { ok: false, reason: territory.name + " already has a port." };
-      if (actor.industry < sites.PORT_COST) return { ok: false, reason: "A port costs " + sites.PORT_COST + " industry. You have " + actor.industry + "." };
+      if (spendable(state, actor).industry < sites.PORT_COST) return { ok: false, reason: "A port costs " + sites.PORT_COST + " industry. " + Math.max(0, spendable(state, actor).industry) + " remains." };
       return { ok: true };
     }
     if (action.type === "base") {
@@ -983,7 +1017,7 @@
       if (!territory || territory.ownerId !== actor.id) return { ok: false, reason: "Build a base on a theatre you own." };
       if (!inSupply(state, territory.id)) return { ok: false, reason: territory.name + " is out of supply." };
       if (state.bases && state.bases[territory.id]) return { ok: false, reason: territory.name + " already has a base." };
-      if (actor.industry < sites.BASE_COST) return { ok: false, reason: "A base costs " + sites.BASE_COST + " industry. You have " + actor.industry + "." };
+      if (spendable(state, actor).industry < sites.BASE_COST) return { ok: false, reason: "A base costs " + sites.BASE_COST + " industry. " + Math.max(0, spendable(state, actor).industry) + " remains." };
       return { ok: true };
     }
     if (action.type === "explore") {
@@ -998,7 +1032,7 @@
       if (held && held.ownerId === actor.id) return { ok: false, reason: "You already hold " + site.name + "." };
       if (from.forces < 1 || !units.takeOne(from.units)) return { ok: false, reason: "Exploration sends 1 unit from " + from.name + "." };
       if (from.id === actor.capital && from.forces < 2) return { ok: false, reason: "The capital keeps a garrison. Reinforce it before exploring." };
-      if (actor.industry < sites.EXPLORE_COST) return { ok: false, reason: "Exploration costs " + sites.EXPLORE_COST + " industry. You have " + actor.industry + "." };
+      if (spendable(state, actor).industry < sites.EXPLORE_COST) return { ok: false, reason: "Exploration costs " + sites.EXPLORE_COST + " industry. " + Math.max(0, spendable(state, actor).industry) + " remains." };
       if (held && held.ownerId) {
         const holder = state.countries[held.ownerId];
         if (!holder || holder.eliminated) return { ok: false, reason: "That ground has no holder." };
@@ -1017,7 +1051,7 @@
       const ownsB = !!(endB && endB.ownerId === actor.id);
       if (!ownsA && !ownsB) return { ok: false, reason: "You need to hold one end of " + lane.name + "." };
       if (action.type === "reopen") {
-        if (actor.influence < 2) return { ok: false, reason: "Reopening " + lane.name + " costs 2 influence. You have " + actor.influence + "." };
+        if (spendable(state, actor).influence < 2) return { ok: false, reason: "Reopening " + lane.name + " costs 2 influence. You have " + actor.influence + "." };
         const otherId = ownsA ? endB && endB.ownerId : endA && endA.ownerId;
         if (otherId && otherId !== actor.id && relation(state, actor.id, otherId) < 0) {
           return { ok: false, reason: "The other end of " + lane.name + " is hostile. Escort it, or settle the relation, before reopening it." };
@@ -2689,6 +2723,8 @@
     restoreCountry: restoreCountry,
     endHumanTurn: endHumanTurn,
     stageAction: stageAction,
+    queuedSpend: queuedSpend,
+    spendable: spendable,
     commitQueue: commitQueue,
     inSupply: inSupply,
     hostile: hostile,
