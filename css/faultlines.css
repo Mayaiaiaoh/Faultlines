@@ -130,6 +130,10 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .clock-control { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 0; font-size: 12px; }
 .clock-control select { min-width: 7em; }
 .site-mark text { font-size: 9px; }
+.port-link, .air-link { fill: none; stroke: #d7e2c4; stroke-width: 1.5; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; pointer-events: none; }
+.port-link.built { stroke: #e6c98a; stroke-width: 2.1; }
+.land-base, .sea-pad, .airfield, .harbour, .capital-mark, .defence-mark { pointer-events: none; }
+.capital-mark { pointer-events: visiblePainted; }
 .player-card.prominent { outline: 2px solid #2c4c7c; }
 .country-row.on-clock { box-shadow: inset 3px 0 0 #2c4c7c; }
 .country-row.inspecting { background: rgba(44, 76, 124, 0.08); }

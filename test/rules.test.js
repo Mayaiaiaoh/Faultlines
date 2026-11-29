@@ -1012,6 +1012,83 @@ const enemyPlace = rules.stageAction(dragPlace, {
 });
 assert(!enemyPlace.ok, "a drag cannot place on an enemy theatre");
 
+const seats = require("../js/seats");
+function ringsOf(d) {
+  return d.split("M").slice(1).map(function (part) {
+    const nums = part.match(/-?\d+\.?\d*/g) || [];
+    const ring = [];
+    for (let i = 0; i + 1 < nums.length; i += 2) ring.push([+nums[i], +nums[i + 1]]);
+    return ring;
+  }).filter(function (ring) { return ring.length > 2; });
+}
+function ringHolds(ring, x, y) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i][0], yi = ring[i][1], xj = ring[j][0], yj = ring[j][1];
+    if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / ((yj - yi) || 1e-9) + xi)) inside = !inside;
+  }
+  return inside;
+}
+const preparedPlaces = geo.places.map(function (place) {
+  return { territory: place.territory, rings: ringsOf(place.d) };
+});
+function theatreAt(x, y) {
+  let found = "";
+  preparedPlaces.some(function (place) {
+    if (place.rings.some(function (ring) { return ringHolds(ring, x, y); })) {
+      found = place.territory;
+      return true;
+    }
+    return false;
+  });
+  return found;
+}
+scenarios.ERAS && Object.keys(seats.CAPITALS).forEach(function (eraId) {
+  const era = scenarios.ERAS[eraId];
+  assert(era, "seat table has era " + eraId);
+  era.countries.forEach(function (country) {
+    const monument = seats.capital(eraId, country.id);
+    assert(monument, eraId + " " + country.id + " has a capital coordinate");
+    if (!monument) return;
+    assert(monument.gameTheatre === country.capital, eraId + " " + country.id + " keeps its scenario capital theatre");
+    assert(theatreAt(monument.x, monument.y) === monument.mapTheatre, monument.city + " falls in " + monument.mapTheatre);
+    if (monument.mapTheatre !== monument.gameTheatre) {
+      assert(monument.limitation, monument.city + " records that it sits outside the capital theatre");
+    }
+  });
+});
+Object.keys(seats.PORTS).forEach(function (id) {
+  const harbour = seats.port(id);
+  assert(map.stations[id] && map.stations[id].sea, id + " has a sea anchor for its port");
+  assert(theatreAt(harbour.x, harbour.y) === id, harbour.city + " is on the " + id + " coast");
+});
+Object.keys(seats.NO_SEA).forEach(function (id) {
+  assert(!(map.stations[id] && map.stations[id].sea), id + " has no sea anchor");
+  assert(!seats.port(id), id + " does not invent a port");
+  assert(seats.NO_SEA[id], id + " explains the missing port");
+});
+Object.keys(seats.AIRFIELDS).forEach(function (id) {
+  const field = seats.airfield(id);
+  assert(theatreAt(field.x, field.y) === id, field.city + " is inside " + id);
+});
+
+const defaultClock = rules.startCampaign({ eraId: "1914", mode: "turn", role: "spectator", aiEnabled: false, clockEnabled: true });
+assert(defaultClock.settings.clockSeconds === 60, "a new human turn allows 60 seconds");
+const keptClock = JSON.parse(JSON.stringify(playerState({ clockEnabled: true, clockSeconds: 300 })));
+keptClock.clock = { remaining: 120, warned: false, restarted: true, allowance: 300 };
+const loadedClock = rules.loadFromString(JSON.stringify(keptClock));
+assert(loadedClock.ok && loadedClock.state.settings.clockSeconds === 300 && loadedClock.state.clock.remaining === 120 && loadedClock.state.clock.restarted === true, "loading a save keeps its running clock");
+
+const seenFrance = rules.assessVisibility(playerState(), "britain", "france");
+const frenchStack = seenFrance.territories.filter(function (item) { return item.territoryId === "france"; })[0];
+assert(frenchStack && frenchStack.units && frenchStack.units.fighter, "an ally's aircraft stay visible");
+const hiddenGermany = rules.assessVisibility(playerState(), "britain", "germany");
+const germanStack = hiddenGermany.territories.filter(function (item) { return item.territoryId === "germany"; })[0];
+assert(germanStack && germanStack.status === "unknown" && !germanStack.units, "a non-adjacent enemy stack stays hidden");
+const borderWatch = rules.assessVisibility(playerState({ playerCountryId: "france" }), "france", "germany");
+const borderGermany = borderWatch.territories.filter(function (item) { return item.territoryId === "germany"; })[0];
+assert(borderGermany && borderGermany.status === "estimated" && !borderGermany.units, "a bordering enemy shows strength without unit types");
+
 if (failures.length) {
   console.error(failures.join("\n"));
   process.exit(1);

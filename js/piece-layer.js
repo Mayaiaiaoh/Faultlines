@@ -18,7 +18,7 @@
     "varying float vLight;",
     "void main() {",
     "  vec3 p = aPos;",
-    "  p.y *= uSquash * 4.4;",
+    "  p.y *= uSquash * 1.55;",
     "  float cy = cos(uYaw);",
     "  float sy = sin(uYaw);",
     "  float x1 = p.x * cy + p.z * sy;",
@@ -43,7 +43,7 @@
     "uniform float uAlpha;",
     "void main() {",
     "  vec3 hull = mix(vec3(0.88, 0.85, 0.78), uFaction, 0.5);",
-    "  vec3 base = vec3(0.45, 0.38, 0.3);",
+    "  vec3 base = vec3(0.76, 0.62, 0.38);",
     "  vec3 stripe = mix(vec3(1.0, 0.97, 0.9), uFaction, 0.72);",
     "  vec3 color = vTint > 1.5 ? base : (vTint > 0.5 ? stripe : hull);",
     "  color = color * (0.55 + 0.62 * vLight) + vec3(uSelect * 0.18);",
@@ -214,9 +214,9 @@
     const step = screenOf(svg, 100, 0);
     if (!origin || !step) return;
     const pixelsPerUnit = Math.abs(step.x - origin.x) / 100;
-    const modelPx = Math.max(9, Math.min(26, pixelsPerUnit * 18));
-    const scale = (modelPx / Math.max(width, 1)) * 2;
-    const spread = 14;
+    const modelPx = Math.max(32, Math.min(56, 28 + pixelsPerUnit * 12));
+    const scale = (modelPx / Math.max(width, 1)) * 2.4;
+    const spread = Math.min(72, (modelPx * 0.9) / Math.max(pixelsPerUnit, 0.05));
     const selected = ui && ui.selectedId;
     const highlight = ui && ui.highlightType;
     const tags = [];
@@ -239,15 +239,22 @@
       const color = report && report.status === "last-known" ? [0.45, 0.43, 0.4] : hexToRgb(faction ? faction.color : "#888888");
       const spent = state.spent && state.spent[id];
       const carried = groups.some(function (group) { return group.id === "carrier" && !group.estimated; });
+      const domainSlot = {};
       groups.forEach(function (group, groupIndex) {
+        const slotN = domainSlot[group.domain] || 0;
+        domainSlot[group.domain] = slotN + 1;
         let anchor = anchorOf(id, group.domain);
+        anchor = {
+          x: anchor.x + (slotN % 3) * spread * 0.72,
+          y: anchor.y + Math.floor(slotN / 3) * spread * 0.48
+        };
         if (carried && (group.id === "fighter" || group.id === "bomber")) {
           const sea = anchorOf(id, "sea");
           anchor = { x: sea.x + 26, y: sea.y - 18 };
         }
         if (group.id === "submarine") {
           const sea = anchorOf(id, "sea");
-          anchor = { x: sea.x - 18, y: sea.y + 14 };
+          anchor = { x: sea.x - 22 - slotN * spread * 0.35, y: sea.y + 16 };
         }
         const slots = layout(group.shown);
         slots.forEach(function (slotAt) {

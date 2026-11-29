@@ -10,6 +10,7 @@
   const rules = load("./rules", "FLRules");
   const eras = load("./scenarios", "FLEras");
   const geo = load("./geography", "FLGeo");
+  const seats = load("./seats", "FLSeats");
 
   function esc(value) {
     return String(value == null ? "" : value).replace(/[&<>"']/g, function (ch) {
@@ -274,8 +275,12 @@
     const screen = markerScale(k).toFixed(4);
     const planted = plantedScale().toFixed(4);
     const names = svg.getAttribute("data-names") !== "off";
+    const box = svg.viewBox.baseVal;
+    const ppu = ((svg.getBoundingClientRect().width || box.width) / (box.width || 1)) * (k || 1);
+    const target = Math.max(24, Math.min(38, 22 + (k || 1) * 3.2));
+    const board = (target / (14 * Math.max(ppu, 0.04))).toFixed(4);
     svg.querySelectorAll("[data-pin]").forEach(function (node) {
-      const scale = node.hasAttribute("data-map") ? planted : screen;
+      const scale = node.hasAttribute("data-board") ? board : node.hasAttribute("data-map") ? planted : screen;
       node.setAttribute("transform", "translate(" + node.getAttribute("data-x") + " " + node.getAttribute("data-y") + ") scale(" + scale + ")");
     });
     svg.querySelectorAll(".place-label").forEach(function (node) {
@@ -350,6 +355,65 @@
     return body;
   }
 
+  function pin(cls, x, y, body) {
+    return '<g class="' + cls + '" data-pin data-board data-x="' + x + '" data-y="' + y + '">' + body + "</g>";
+  }
+
+  function boardMarks(state, ui) {
+    if (!seats) return "";
+    let marks = "";
+    const viewer = rules.viewerFor(state, ui);
+    const selected = ui && ui.selectedId;
+    map.ids.forEach(function (id) {
+      const territory = state.territories[id];
+      const owner = state.countries[territory.ownerId];
+      const seen = owner ? rules.assessVisibility(state, viewer, owner.id).territories.filter(function (item) {
+        return item.territoryId === id;
+      })[0] : null;
+      const units = seen && seen.units;
+      const landCount = units ? (units.infantry | 0) + (units.artillery | 0) + (units.armour | 0) : 0;
+      const seaCount = units ? (units.transport | 0) + (units.submarine | 0) + (units.destroyer | 0) + (units.carrier | 0) + (units.battleship | 0) : 0;
+      const airCount = units ? (units.fighter | 0) + (units.bomber | 0) : 0;
+      const showSub = units && (seen.status === "confirmed" || seen.status === "shared" || seen.status === "last-known") && (units.submarine | 0) > 0;
+      const land = map.point(id, "land");
+      const sea = map.point(id, "sea");
+      const estimatedBody = seen && !units && seen.status !== "unknown" && (seen.forces | 0) > 0;
+      if ((landCount > 0 || estimatedBody) && land) {
+        marks += pin("land-base", land.x, land.y, '<ellipse cx="0" cy="1.5" rx="7.2" ry="3.1" fill="#1b140e"/><ellipse cx="0" cy="0.6" rx="6.2" ry="2.5" fill="#d7c091"/><title>Land base. ' + esc(territory.name) + "</title>");
+      }
+      if ((seaCount > 0 || showSub) && sea && sea.x !== (land && land.x)) {
+        marks += pin("sea-pad", sea.x, sea.y, '<ellipse cx="0" cy="0" rx="7" ry="2.6" fill="#163044" stroke="#9ec4d4" stroke-width="0.6"/><title>Sea zone. ' + esc(territory.name) + "</title>");
+      }
+      if (id === selected && land) {
+        const defence = territory.defence | 0;
+        let chevrons = "";
+        for (let i = 0; i < defence; i += 1) chevrons += '<path d="M' + (i * 3.2 - 3) + ' 0 l1.3 -2.2 l1.3 2.2" fill="none" stroke="#f4ecdc" stroke-width="0.7"/>';
+        marks += pin("defence-mark", land.x + 18, land.y - 16, chevrons + "<title>Defence " + defence + " at " + esc(territory.name) + "</title>");
+      }
+      const field = seats.airfield(id);
+      if (field && airCount > 0) {
+        const aim = map.point(id, "air") || land;
+        marks += '<line class="air-link" x1="' + field.x + '" y1="' + field.y + '" x2="' + aim.x + '" y2="' + aim.y + '"/>';
+        marks += pin("airfield", field.x, field.y, '<path d="M-6.2 0 H6.2 M-6.2 1.8 H6.2" fill="none" stroke="#f4ecdc" stroke-width="0.9"/><title>' + esc(field.city) + ". Air route at " + esc(territory.name) + "</title>");
+      }
+      const harbour = seats.port(id);
+      if (harbour && sea) {
+        const built = state.ports && state.ports[id];
+        marks += '<line class="port-link' + (built ? " built" : "") + '" x1="' + harbour.x + '" y1="' + harbour.y + '" x2="' + sea.x + '" y2="' + sea.y + '"/>';
+        marks += pin("harbour" + (built ? " built" : ""), harbour.x, harbour.y, '<path d="M-5.5 2.2 H5.5 M0 2.2 V-4.2 M-2.6 -4.2 H2.6" fill="none" stroke="#e6c98a" stroke-width="1.15"/><title>' + esc(harbour.city) + ". Port for " + esc(territory.name) + (built ? ". Works installed." : "") + "</title>");
+      }
+    });
+    Object.keys(state.countries).forEach(function (countryId) {
+      const country = state.countries[countryId];
+      if (!country || country.eliminated) return;
+      const monument = seats.capital(state.eraId, countryId);
+      if (!monument) return;
+      const note = monument.city + ". Capital of " + country.name + "." + (monument.limitation ? " " + monument.limitation : "");
+      marks += pin("capital-mark", monument.x, monument.y - 14, '<rect x="-1.3" y="-6.2" width="2.6" height="7.2" fill="#f4ecdc"/><rect x="-3.1" y="1" width="6.2" height="1.5" fill="#1b140e"/><path d="M0 -8.4 L-2.1 -5.6 H2.1 Z" fill="#e6c98a"/><title>' + esc(note) + "</title>");
+    });
+    return marks;
+  }
+
   function paintMap(svg, state, ui) {
     if (!svg || !state) return;
     const anime = svg.getAttribute("data-presentation") === "anime";
@@ -394,7 +458,7 @@
       const viewerReport = owner ? rules.assessVisibility(state, rules.viewerFor(state, ui), owner.id) : null;
       const known = viewerReport ? viewerReport.territories.filter(function (item) { return item.territoryId === id; })[0] : null;
       const forceText = !known || known.status === "unknown" ? "Strength unknown" : known.status === "estimated" ? "Estimated strength " + known.forces : known.status === "last-known" ? "Last known strength " + known.forces : "Strength " + known.forces;
-      title.textContent = territory.name + ". " + (owner ? owner.name : "Unheld") + ". " + forceText + ".";
+      title.textContent = territory.name + ". " + (owner ? owner.name : "Unheld") + ". " + forceText + ". Defence " + (territory.defence | 0) + ".";
     });
     paintLanes(svg, state);
     let markers = "";
@@ -404,34 +468,8 @@
       const supplied = rules.inSupply(state, id);
       markers += '<g class="supply-pin" data-pin data-map data-x="' + land.x + '" data-y="' + land.y + '">' +
         '<circle class="supply-dot" cx="0" cy="-8" r="2.4" fill="' + (supplied ? "#9cba78" : "#c46a45") + '"><title>' + (supplied ? "In supply" : "Out of supply") + "</title></circle></g>";
-      if (state.ports && state.ports[id]) {
-        const portAt = (map.point && map.point(id, "port")) || land;
-        markers += '<g class="work-mark port" data-id="' + id + '" data-pin data-map data-x="' + portAt.x + '" data-y="' + portAt.y + '">' +
-          '<path class="port-glyph" d="M-5 3 H5 M0 3 V-5" fill="none" stroke="#1b140e" stroke-width="2.4"/>' +
-          '<path class="port-glyph" d="M-5 3 H5 M0 3 V-5" fill="none" stroke="#e6c98a" stroke-width="1.2"/>' +
-          "<title>Port on " + esc(territory.name) + "</title></g>";
-      }
-      if (state.bases && state.bases[id]) {
-        const baseAt = (map.point && map.point(id, "air")) || land;
-        markers += '<g class="work-mark base" data-id="' + id + '" data-pin data-map data-x="' + baseAt.x + '" data-y="' + baseAt.y + '">' +
-          '<path class="base-glyph" d="M-6 1 H6 M0 1 V-6 M-3.2 -2.2 H3.2" fill="none" stroke="#e6c98a" stroke-width="1.3"/>' +
-          "<title>Airbase on " + esc(territory.name) + "</title></g>";
-      }
-      const ownerHere = state.countries[territory.ownerId];
-      const seen = ownerHere ? rules.assessVisibility(state, rules.viewerFor(state, ui), ownerHere.id).territories.filter(function (item) {
-        return item.territoryId === id;
-      })[0] : null;
-      const seenUnits = seen && seen.units;
-      if (seenUnits && ((seenUnits.fighter | 0) + (seenUnits.bomber | 0) > 0)) {
-        const airAt = (map.point && map.point(id, "air")) || land;
-        const aboard = (seenUnits.carrier | 0) > 0;
-        const airX = aboard && map.point ? map.point(id, "sea").x : airAt.x;
-        const airY = aboard && map.point ? map.point(id, "sea").y - 18 : airAt.y;
-        markers += '<g class="air-route" data-pin data-map data-x="' + airX + '" data-y="' + airY + '">' +
-          '<path d="M-7 2 Q0 -8 7 2" fill="none" stroke="#d7e2c4" stroke-width="1.2"/>' +
-          "<title>" + (aboard ? "Carrier air" : "Air route") + " at " + esc(territory.name) + "</title></g>";
-      }
     });
+    markers += boardMarks(state, ui);
     const showSites = !ui || !ui.display || ui.display.sites !== false;
     const catalog = showSites && rules.sites && rules.sites.list ? rules.sites.list : [];
     catalog.forEach(function (site) {
@@ -1291,7 +1329,9 @@
         const spec = (rules.unitCatalogue || []).filter(function (item) { return item.id === id; })[0];
         return (spec ? spec.name : id) + " " + look.units[id];
       }).join(", ") : "";
-      body += '<p class="faint">' + esc(strengthLine + unitLine) + " · production " + selected.production + " · strategic value " + selected.strategic + (selected.ownerId === actor.id ? " · " + (supplied ? "in supply" : "out of supply") : "") + (owner.capital === selected.id ? " · capital" : "") + ".</p>";
+      const seatHere = owner && seats ? seats.capital(state.eraId, owner.id) : null;
+      const seatNote = seatHere && owner.capital === selected.id ? " · capital " + seatHere.city + (seatHere.limitation ? ". " + seatHere.limitation : "") : "";
+      body += '<p class="faint">' + esc(strengthLine + unitLine) + " · production " + selected.production + " · strategic value " + selected.strategic + (selected.ownerId === actor.id ? " · " + (supplied ? "in supply" : "out of supply") : "") + esc(seatNote) + " · defence " + (selected.defence | 0) + ".</p>";
       const movedBag = state.moved && state.moved[selected.id];
       const movedCount = movedBag ? Object.keys(movedBag).reduce(function (sum, id) { return sum + (movedBag[id] | 0); }, 0) : 0;
       if (movedCount && ownOrders && selected.ownerId === actor.id) body += "<p class=\"notice\">" + movedCount + " unit" + (movedCount === 1 ? "" : "s") + " here already moved and cannot move again. The others still can.</p>";
