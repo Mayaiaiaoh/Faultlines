@@ -810,6 +810,7 @@ const buyPage = render.game(buyState, Object.assign({}, sheetUi, {
   pick: {},
   buyQty: { infantry: 0 }
 }));
+assert(buyPage.indexOf('class="turn-bar"') !== -1 && buyPage.indexOf('data-act="advance-phase"') !== -1, "next phase stays on the turn bar");
 assert(buyPage.indexOf('data-act="buy-qty"') !== -1, "purchases use quantity buttons");
 assert(buyPage.indexOf('type="range"') === -1, "the purchase slider is gone");
 assert(buyPage.indexOf(">Buy</button>") !== -1, "Buy is an explicit action");

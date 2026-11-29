@@ -68,7 +68,8 @@
     clockChoice: 0,
     strategy: "",
     strategyFor: "",
-    strategyDrop: {}
+    strategyDrop: {},
+    dock: ""
   };
   let pieceDrag = null;
 
@@ -286,6 +287,19 @@
     const actorId = state ? renderApi.actingId(state, ui) : null;
     const legal = legalDrops(drag, actorId);
     clearDragMarks();
+    const nudged = Math.hypot(clientX - (drag.x || clientX), clientY - (drag.y || clientY));
+    if (nudged < 8 && !drag.place) {
+      const territory = state.territories[drag.from];
+      const have = territory ? (territory.units[drag.unit] | 0) : 0;
+      ui.selectedId = drag.from;
+      ui.pick = ui.pick || {};
+      const next = (ui.pick[drag.unit] | 0) + 1;
+      ui.pick[drag.unit] = have && next <= have ? next : 0;
+      const spec = (rules.unitCatalogue || []).filter(function (item) { return item.id === drag.unit; })[0];
+      ui.notice = ui.pick[drag.unit] ? "Selected " + (spec ? spec.name : drag.unit) + " " + ui.pick[drag.unit] + "." : "Cleared that unit from the order.";
+      draw();
+      return;
+    }
     const option = hover && legal[hover];
     if (!option) {
       ui.notice = hover ? "That destination is not a legal order." : "";
@@ -330,7 +344,9 @@
           id: event.pointerId,
           from: handle.getAttribute("data-from"),
           unit: handle.getAttribute("data-unit"),
-          place: handle.getAttribute("data-place") === "1"
+          place: handle.getAttribute("data-place") === "1",
+          x: event.clientX,
+          y: event.clientY
         };
         ui.suppressMapClick = true;
         previewPieceDrag(event.clientX, event.clientY);
@@ -1106,6 +1122,7 @@
       ui.strategy = choice;
       ui.strategyFor = actor.id + ":" + state.round;
       ui.strategyDrop = {};
+      ui.dock = "strategy";
       if (choice === "defensive" || choice === "balanced") {
         actor.doctrine = choice;
         ui.notice = actor.name + " will use " + rules.doctrineName(choice) + " if the clock hands this turn to AI.";
@@ -1154,6 +1171,9 @@
           return;
         }
       }
+    } else if (act === "dock") {
+      const next = node.dataset.dock || "";
+      ui.dock = ui.dock === next ? "" : next;
     } else if ((act === "order-move" || act === "order-attack" || act === "order-stage") && state) {
       const actorId = renderApi.actingId(state, ui);
       const actor = actorId && state.countries[actorId];
@@ -1161,8 +1181,8 @@
       if (!draft.ok) ui.notice = draft.reason;
       else {
         const action = Object.assign({}, draft.action);
-        if (act === "order-move") action.type = "move";
-        if (act === "order-attack") action.type = "attack";
+        if (act === "order-move" || node.dataset.kind === "move") action.type = "move";
+        if (act === "order-attack" || node.dataset.kind === "attack") action.type = "attack";
         issue(action, { stage: act === "order-stage" });
         return;
       }

@@ -1334,13 +1334,7 @@
     if (!ai || !ai.proposals || state.mode !== "turn") return "";
     const intent = turnIntent(state, ui, actor);
     const dropped = (ui && ui.strategyDrop) || {};
-    const choices = [["defensive", "Defensive"], ["balanced", "Balanced"], ["offensive", "Offensive"]];
-    let body = '<section class="order-sheet strategy" id="turn-strategy"><h3>This turn</h3>';
-    body += '<div class="row-actions" role="group" aria-label="Turn strategy">';
-    choices.forEach(function (choice) {
-      body += '<button type="button" class="btn' + (intent === choice[0] ? " on" : "") + '" data-act="strategy" data-strategy="' + choice[0] + '" aria-pressed="' + (intent === choice[0] ? "true" : "false") + '">' + choice[1] + "</button>";
-    });
-    body += "</div>";
+    let body = '<section class="order-sheet strategy dock-panel' + (ui && ui.dock === "strategy" ? " on" : "") + '" id="turn-strategy"><h3>Recommended orders</h3>';
     const fallback = rules.doctrineName(actor.doctrine || "defensive");
     if (intent === "offensive") {
       body += "<p class=\"faint\">Offensive is this turn's intent. It does not change the timeout doctrine. If the clock hands the turn to AI, the fallback stays " + esc(fallback) + ".</p>";
@@ -1354,12 +1348,183 @@
     listed.forEach(function (item) {
       const key = proposalKey(item.action);
       const cost = item.action.type === "research" ? " Reserves the research cost." : item.action.type === "reinforce" || item.action.type === "fortify" ? " Reserves industry until you resolve it." : "";
-      body += '<div class="queue-row"><span><em>Strategy.</em> ' + esc(item.blurb) + esc(cost) + '</span>' +
-        '<button type="button" class="btn" data-act="stage-proposal" data-key="' + esc(key) + '">Stage</button>' +
-        '<button type="button" class="btn-quiet" data-act="drop-proposal" data-key="' + esc(key) + '">Remove</button></div>';
+      body += '<div class="proposal"><p><em>Strategy.</em> ' + esc(item.blurb) + esc(cost) + '</p>' +
+        '<div class="row-actions"><button type="button" class="btn" data-act="stage-proposal" data-key="' + esc(key) + '">Stage</button>' +
+        '<button type="button" class="btn-quiet" data-act="drop-proposal" data-key="' + esc(key) + '">Remove</button></div></div>';
     });
     body += "<p class=\"faint\">Staging does not move units, open combat, roll dice, spend, or advance the phase. A strategy order is marked in the staged list, where it can be amended or removed.</p></section>";
     return body;
+  }
+
+  function movementContext(state, ui, actor, selected) {
+    const phase = rules.phaseOf(state);
+    const fail = function (reason) {
+      return {
+        ready: {},
+        onlySea: false,
+        board: { legal: [], blocked: [] },
+        draft: { ok: false, reason: reason },
+        moveLegal: { ok: false, reason: reason },
+        attackLegal: { ok: false, reason: reason }
+      };
+    };
+    if (!actor) return fail("Waiting for the country on the clock.");
+    if (!selected || selected.ownerId !== actor.id) return fail("Select one of your theatres on the map.");
+    const ready = {};
+    const movedBag = (state.moved && state.moved[selected.id]) || {};
+    Object.keys(selected.units || {}).forEach(function (id) {
+      const left = (selected.units[id] | 0) - (movedBag[id] | 0);
+      if (left > 0) ready[id] = left;
+    });
+    const board = rules.destinations ? rules.destinations(state, selected.id) : { legal: [], blocked: [] };
+    const readyIds = Object.keys(ready);
+    const onlySea = readyIds.length > 0 && readyIds.every(function (id) {
+      const spec = specById(id);
+      return spec && spec.domain === "sea";
+    });
+    const draft = orderDraft(state, ui, actor);
+    const attackAction = draft.ok ? Object.assign({}, draft.action, { type: "attack" }) : null;
+    const moveAction = draft.ok ? Object.assign({}, draft.action, { type: "move" }) : null;
+    const attackLegal = attackAction && draft.option.kind === "attack" ? rules.legalAction(state, attackAction) : { ok: false, reason: draft.ok ? "That destination is not an attack." : draft.reason };
+    const moveLegal = moveAction && draft.option.kind === "move" ? rules.legalAction(state, moveAction) : { ok: false, reason: draft.ok ? "That destination is not a friendly move." : draft.reason };
+    if (draft.ok && phase !== "combatMove" && phase !== "simulation") {
+      attackLegal.ok = false;
+      attackLegal.reason = "Attacks are issued in Combat movement. This phase is " + rules.phaseLabel(phase) + ".";
+    }
+    if (draft.ok && phase !== "noncombat" && phase !== "simulation") {
+      moveLegal.ok = false;
+      moveLegal.reason = "Ordinary movement is issued in Non-combat movement. This phase is " + rules.phaseLabel(phase) + ".";
+    }
+    return { ready: ready, onlySea: onlySea, board: board, draft: draft, moveLegal: moveLegal, attackLegal: attackLegal };
+  }
+
+  function placeSheet(state, ui, actor, selected) {
+    const gate = rules.canActAs(state, actor.id);
+    let body = '<section class="order-sheet" id="place-units"><h3>Place units</h3>';
+    if (rules.phaseOf(state) !== "mobilize") {
+      body += "<p class=\"faint\">Bought units are placed in Place units.</p></section>";
+      return body;
+    }
+    const bag = (state.purchased && state.purchased[actor.id]) || {};
+    const ids = Object.keys(bag).filter(function (id) { return (bag[id] | 0) > 0; });
+    if (!selected || selected.ownerId !== actor.id) body += "<p>Select one of your theatres on the map.</p>";
+    else if (!ids.length) body += "<p>Nothing is waiting to be placed.</p>";
+    else ids.forEach(function (unitId) {
+      const spec = specById(unitId);
+      const place = rules.legalAction(state, { type: "place", countryId: actor.id, territoryId: selected.id, unitId: unitId, amount: 1 });
+      body += buttonOrWhy("place", "Place " + (spec ? spec.name : unitId) + " here", gate.ok && place.ok, gate.ok ? place.reason : gate.reason, null, null, ' data-unit="' + unitId + '" data-count="1"');
+    });
+    body += "</section>";
+    return body;
+  }
+
+  function turnDock(state, ui, actor) {
+    if (!actor || state.mode !== "turn") return "";
+    const selected = ui.selectedId && state.territories[ui.selectedId];
+    const dock = ui && ui.dock;
+    return '<div class="turn-dock' + (dock ? " open" : "") + '">' +
+      strategySheet(state, ui, actor) +
+      '<div class="dock-panel' + (dock === "buy" ? " on" : "") + '">' + purchaseSheet(state, ui, actor, selected) + "</div>" +
+      '<div class="dock-panel' + (dock === "research" ? " on" : "") + '">' + researchSheet(state, ui, actor) + spendSheet(state, actor, selected) + "</div>" +
+      '<div class="dock-panel' + (dock === "place" ? " on" : "") + '">' + placeSheet(state, ui, actor, selected) + "</div></div>";
+  }
+
+  function turnBar(state, ui, actor) {
+    const active = state.countries[state.activeCountryId];
+    if (!active || state.mode !== "turn") return "";
+    const phaseNow = rules.phaseOf(state);
+    const phaseIndex = (rules.PHASES || []).indexOf(phaseNow);
+    const own = actor && rules.viewerFor && rules.viewerFor(state, ui) === actor.id;
+    const purse = actor ? rules.spendable(state, actor) : null;
+    const selected = ui.selectedId && state.territories[ui.selectedId];
+    const motion = own ? movementContext(state, ui, actor, selected) : null;
+    let status = '<div class="turn-status">';
+    status += '<p class="turn-who"><strong>' + esc(active.name) + "</strong></p>";
+    status += '<p class="turn-phase">' + esc(rules.phaseLabel(phaseNow)) + " · " + (phaseIndex + 1) + " of " + (rules.PHASES || []).length + "</p>";
+    status += '<p class="turn-when">' + esc(state.seasons[state.season] || "Spring") + " " + state.year + "</p>";
+    if (own && purse) status += '<p class="turn-purse">Industry ' + actor.industry + " · reserved " + purse.reserved.industry + " · unspent " + Math.max(0, purse.industry) + " · influence " + actor.influence + "</p>";
+    status += '<div class="turn-clock">' + clockControl(state, ui) + "</div></div>";
+    let units = "";
+    let reason = "";
+    if (motion && selected && selected.ownerId === actor.id) {
+      const readyIds = Object.keys(motion.ready);
+      const options = (motion.board.legal || []).filter(function (option) {
+        if (phaseNow === "noncombat") return option.kind === "move";
+        if (phaseNow === "combatMove" || phaseNow === "combat") return option.kind === "attack";
+        return false;
+      });
+      if (readyIds.length) {
+        units += '<div class="turn-units" aria-label="Units for this order">';
+        readyIds.forEach(function (id) {
+          const spec = specById(id);
+          const max = motion.ready[id];
+          const value = Math.max(0, Math.min(max, (ui.pick && ui.pick[id]) | 0));
+          units += '<span class="qty-row"><span>' + esc(spec ? spec.name : id) + "</span>" + qtyButtons("move-qty", id, value, max, spec ? spec.name : id) + "</span>";
+        });
+        let select = '<option value="">Choose a destination</option>';
+        options.forEach(function (option) {
+          const kind = option.kind === "attack" ? "Attack" : "Move";
+          select += '<option value="' + option.toId + '"' + (ui.destId === option.toId ? " selected" : "") + ">" + kind + " · " + esc(option.name) + "</option>";
+        });
+        units += '<label class="turn-dest">Destination<select data-field="dest">' + select + "</select></label></div>";
+      }
+      if (motion.onlySea) units += '<p class="turn-note">This force is only ships. Ships follow sea lanes. They cannot move inland, and they cannot take a land theatre on their own.</p>';
+      if (!options.length && phaseNow === "noncombat") reason = "No friendly destination from this theatre.";
+      else if (phaseNow === "noncombat" && !options.some(function (option) { return option.toId === ui.destId; })) reason = "Choose a destination.";
+      else if (phaseNow === "noncombat") reason = motion.moveLegal.ok ? "" : motion.moveLegal.reason;
+      else if (phaseNow === "combatMove" || phaseNow === "combat") reason = motion.attackLegal.ok ? "" : motion.attackLegal.reason;
+      else if (!motion.draft.ok) reason = "Movement waits for Combat movement or Non-combat movement.";
+    } else if (own) reason = "Select one of your theatres on the map.";
+    const moveOk = !!(motion && motion.moveLegal.ok);
+    const attackOk = !!(motion && motion.attackLegal.ok);
+    const engagement = state.engagement;
+    const waitingRoll = engagement && (engagement.status === "awaitRoll" || engagement.status === "decision");
+    const picking = engagement && engagement.status === "casualties" && engagement.pending;
+    let actions = '<div class="turn-actions" role="toolbar" aria-label="Turn actions">';
+    actions += '<button type="button" class="btn" data-act="order-stage" data-kind="move"' + (moveOk ? "" : " disabled") + ' title="' + esc(motion ? motion.moveLegal.reason : "Select a theatre.") + '">Move</button>';
+    actions += '<button type="button" class="btn" data-act="order-stage" data-kind="attack"' + (attackOk ? "" : " disabled") + ' title="' + esc(motion ? motion.attackLegal.reason : "Select a theatre.") + '">Attack</button>';
+    actions += '<button type="button" class="btn' + (ui.dock === "buy" ? " on" : "") + '" data-act="dock" data-dock="buy" aria-pressed="' + (ui.dock === "buy" ? "true" : "false") + '">Reinforcements</button>';
+    actions += '<button type="button" class="btn' + (ui.dock === "research" ? " on" : "") + '" data-act="dock" data-dock="research" aria-pressed="' + (ui.dock === "research" ? "true" : "false") + '">Research</button>';
+    actions += '<button type="button" class="btn' + (ui.dock === "place" ? " on" : "") + '" data-act="dock" data-dock="place" aria-pressed="' + (ui.dock === "place" ? "true" : "false") + '"' + (phaseNow === "mobilize" ? "" : " disabled") + ' title="' + (phaseNow === "mobilize" ? "Place bought units" : "Bought units are placed in Place units.") + '">Place units</button>';
+    if (state.mode === "turn" && own) {
+      const nextLabel = phaseNow === "collect" ? "Collect income and hand off" : "Next phase";
+      actions += '<button type="button" class="btn primary" data-act="advance-phase">' + nextLabel + "</button>";
+    }
+    if (waitingRoll && own) actions += '<button type="button" class="btn primary roll-wait" data-act="roll-battle" aria-label="Roll dice">Roll dice</button>';
+    if (picking && own) {
+      const bag = engagement.pending.side === "defender" ? engagement.defenders : engagement.attackers;
+      const ownerId = engagement.pending.side === "defender" ? engagement.defenderId : engagement.countryId;
+      const pick = ui.casualtyPick || {};
+      let picked = 0;
+      Object.keys(pick).forEach(function (id) { picked += pick[id] | 0; });
+      Object.keys(bag || {}).forEach(function (id) {
+        const spec = specById(id);
+        actions += '<button type="button" class="btn" data-act="casualty-add" data-unit="' + id + '">Mark ' + esc(spec ? spec.name : id) + "</button>";
+      });
+      actions += '<button type="button" class="btn primary" data-act="casualties" data-country="' + ownerId + '"' + (picked === engagement.pending.must ? "" : " disabled") + ">Confirm casualties</button>";
+    }
+    const queued = state.orderQueue || [];
+    if (queued.length && !engagement && own) actions += '<button type="button" class="btn" data-act="commit">Resolve staged orders</button>';
+    actions += "</div>";
+    let strategy = "";
+    if (own && actor) {
+      const intent = turnIntent(state, ui, actor);
+      strategy = '<div class="turn-strategy" role="group" aria-label="Turn strategy">';
+      [["defensive", "Defensive"], ["balanced", "Balanced"], ["offensive", "Offensive"]].forEach(function (choice) {
+        strategy += '<button type="button" class="btn' + (intent === choice[0] ? " on" : "") + '" data-act="strategy" data-strategy="' + choice[0] + '" aria-pressed="' + (intent === choice[0] ? "true" : "false") + '">' + choice[1] + "</button>";
+      });
+      strategy += "</div>";
+    }
+    let queue = "";
+    if (queued.length) {
+      queue = '<div class="turn-queue">' + queued.map(function (action, index) {
+        const tag = action.source === "strategy" ? "Strategy · " : "";
+        return '<div class="queue-row"><span>' + esc(tag + orderLabel(state, action)) + '</span><button type="button" class="btn" data-act="amend-order" data-index="' + index + '">Amend</button><button type="button" class="btn-quiet" data-act="unstage" data-index="' + index + '">Remove</button></div>';
+      }).join("") + "</div>";
+    }
+    const humanRoll = waitingRoll ? '<p class="command-kicker">Human roll</p>' : "";
+    return '<section class="turn-bar" aria-label="Turn actions">' + status + units + actions +
+      (reason ? '<p class="turn-reason">' + esc(reason) + "</p>" : "") + strategy + queue + humanRoll + "</section>";
   }
 
   function ordersCard(state, ui, actor) {
@@ -1390,33 +1555,12 @@
     const selected = ui.selectedId && state.territories[ui.selectedId];
     const ownOrders = rules.viewerFor && rules.viewerFor(state, ui) === actor.id;
     const active = state.countries[state.activeCountryId] || actor;
-    const faction = rules.factionById(state, active.factionId);
-    const phaseNow = rules.phaseOf(state);
-    const phaseIndex = (rules.PHASES || []).indexOf(phaseNow);
-    const purse = rules.spendable(state, actor);
-    let body = '<header class="hud-head"><p><strong>' + esc(active.name) + "</strong> · " + esc(faction ? faction.name : "Independent") + "</p>";
-    body += "<p>" + esc(state.seasons[state.season] || "Spring") + " " + state.year + " · round " + state.round + " · " + esc(rules.phaseLabel(phaseNow)) + " · " + (phaseIndex + 1) + " of " + (rules.PHASES || []).length + "</p>";
-    body += clockControl(state, ui);
-    const queuedNow = state.orderQueue || [];
-    body += '<p class="staged-line">' + (queuedNow.length ? esc(queuedNow.length + " staged · " + orderLabel(state, queuedNow[0])) : "No staged orders") + "</p>";
-    body += '<ol class="phases">' + (rules.PHASES || []).map(function (id) {
-      return '<li class="' + (id === phaseNow ? "on" : "") + '">' + esc(rules.phaseLabel(id)) + "</li>";
-    }).join("") + "</ol>";
-    body += '<p class="budget">' + (ownOrders ? "Industry " + actor.industry + " · reserved " + purse.reserved.industry + " · unspent " + Math.max(0, purse.industry) + " · influence " + actor.influence : "Resources hidden on this seat") + "</p></header>";
-    if (ownOrders) {
-      body += strategySheet(state, ui, actor);
-      body += researchSheet(state, ui, actor);
-      body += spendSheet(state, actor, selected);
-    }
+    let body = '<header class="hud-head"><p>Details for <strong>' + esc(active.name) + "</strong>. Orders, research, and the phase change stay on the turn bar.</p></header>";
     body += commandRoster(state, actor, selected);
-    body += resolution(state, ui);
-    body += purchaseSheet(state, ui, actor, selected);
-    if (state.mode === "turn") {
-      const nextLabel = phaseNow === "collect" ? "Collect income and hand off" : "Next phase";
-      body += '<button class="btn primary" data-act="advance-phase">' + nextLabel + "</button>";
-    }
-    body += '<p class="notice">' + esc(nextActionText(state)) + "</p>";
-    body += theatreChips(state, ui, actor);
+    if (state.engagement) {
+      const to = state.territories[state.engagement.toId];
+      body += '<p class="hud-idle">Battle in ' + esc(to ? to.name : "the theatre") + ". Dice and casualties are on the turn bar and the map.</p>";
+    } else body += resolution(state, ui);
     if (state.mode === "timeline") {
       const humans = Object.keys(state.countries).filter(function (id) {
         return state.countries[id].control === "human" && !state.countries[id].eliminated;
@@ -1449,26 +1593,12 @@
       if (movedCount && ownOrders && selected.ownerId === actor.id) body += "<p class=\"notice\">" + movedCount + " unit" + (movedCount === 1 ? "" : "s") + " here already moved and cannot move again. The others still can.</p>";
       if (!ownOrders && actor.control === "human") {
         body += "<p>This human's forces and resources stay hidden until they take the keyboard. Inspection does not change whose turn it is.</p>";
-      } else {
-      const catalogue = rules.unitCatalogue || [];
-      const gate = rules.canActAs(state, actor.id);
-      if (!state.engagement && selected.ownerId === actor.id) body += moveSheet(state, ui, actor, selected);
-      if (rules.phaseOf(state) === "mobilize" && selected.ownerId === actor.id) {
-        const bag = (state.purchased && state.purchased[actor.id]) || {};
-        Object.keys(bag).forEach(function (unitId) {
-          if ((bag[unitId] | 0) < 1) return;
-          const spec = catalogue.filter(function (item) { return item.id === unitId; })[0];
-          const place = rules.legalAction(state, { type: "place", countryId: actor.id, territoryId: selected.id, unitId: unitId, amount: 1 });
-          body += buttonOrWhy("place", "Place " + (spec ? spec.name : unitId) + " here", gate.ok && place.ok, gate.ok ? place.reason : gate.reason, null, null, ' data-unit="' + unitId + '" data-count="1"');
-        });
-      }
       }
     }
-    body += queueSheet(state);
     body += fieldFold(state, ui, actor);
     body += battleHistory(state, ui);
     if (ui.notice) body += '<p class="notice">' + esc(ui.notice) + "</p>";
-    return card("Command", body);
+    return card("Details", body);
   }
 
   function buttonOrWhy(act, label, ok, reason, to, site, extra) {
@@ -1719,7 +1849,6 @@
     const takeover = "";
     const html = '<div class="shell">' +
       '<header class="topbar"><div class="brand">' + mark() + "<div><h1>FAULTLINES</h1><p>" + (anime ? "2D anime board" : "Strategy board") + "</p></div></div>" +
-      '<div class="top-status">' + status.join("") + "</div>" +
       '<div class="top-actions">' +
       '<button class="btn" data-act="presentation">' + (anime ? "Strategy board" : "2D anime") + "</button>" +
       '<button class="btn-quiet" data-act="new-game">New</button>' +
@@ -1728,6 +1857,8 @@
       '<button class="btn-quiet" data-act="rules">Rules</button>' +
       "</div></header>" +
       takeover +
+      turnBar(state, ui, actor) +
+      turnDock(state, ui, actor) +
       '<div class="stage"><div class="map-column"><div class="map-frame">' + inspectHud(state, ui) + '<div id="map-slot"></div>' + battleOverlay(state, ui) +
       '<div class="zoom-bar"><button type="button" class="btn" data-act="zoom-in" aria-label="Zoom in">+</button>' +
       '<button type="button" class="btn" data-act="zoom-out" aria-label="Zoom out">−</button>' +

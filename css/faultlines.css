@@ -76,6 +76,38 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .pill strong { color: var(--ink); font-weight: 600; }
 .pill.warn { border-color: var(--danger); color: var(--danger); }
 .top-actions, .row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.turn-bar, .turn-dock {
+  flex: 0 0 auto;
+  background: #15211c;
+  color: #f4ecdc;
+  border-bottom: 1px solid var(--line);
+}
+.turn-bar { padding: 6px 12px 8px; display: flex; flex-direction: column; gap: 6px; }
+.turn-status, .turn-actions, .turn-units, .turn-strategy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+}
+.turn-status p, .turn-reason, .turn-note { margin: 0; font-size: 13px; color: #f4ecdc; }
+.turn-who, .turn-phase, .turn-purse, .turn-clock { white-space: nowrap; }
+.turn-who { overflow: hidden; text-overflow: ellipsis; max-width: 18em; }
+.turn-phase { font-weight: 650; }
+.turn-actions .btn, .turn-strategy .btn, .turn-units .btn, .turn-queue .btn {
+  white-space: nowrap;
+  min-height: 34px;
+}
+.turn-dest { display: flex; align-items: center; gap: 6px; color: #f4ecdc; font-size: 13px; margin: 0; }
+.turn-dest select { max-width: 16em; }
+.turn-reason { color: #c9bba3; }
+.turn-queue { min-width: 0; }
+.turn-dock { display: none; padding: 8px 12px 10px; max-height: 30vh; overflow: auto; }
+.turn-dock.open { display: block; }
+.turn-dock .dock-panel { display: none; }
+.turn-dock.open .dock-panel.on { display: block; }
+.turn-dock h3 { margin: 0 0 6px; font-size: 13px; letter-spacing: 0.04em; text-transform: uppercase; color: #f4ecdc; }
+.turn-dock p, .turn-dock .budget { color: #f4ecdc; }
 
 .btn, .btn-quiet, .btn-danger {
   border-radius: 6px;
@@ -242,9 +274,9 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
   cursor: pointer;
 }
 .holding-chip.on { background: var(--brass); color: #1b140c; border-color: transparent; }
-.phases { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0; padding: 0; list-style: none; }
-.phases li { font-size: 11px; padding: 3px 6px; border: 1px solid rgba(198, 173, 122, 0.35); border-radius: 999px; color: #8d7b62; }
-.phases li.on { color: #1b140e; background: #c6ad7a; border-color: #c6ad7a; }
+.phases { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 8px 0; padding: 0; list-style: none; }
+.phases li { font-size: 12px; color: var(--faint); }
+.phases li.on { color: var(--ink); font-weight: 650; }
 .quick-moves { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 .quick-moves .btn { flex: 1 1 132px; font-size: 13px; padding: 8px 10px; }
 .quick-moves .btn.attack { border-color: rgba(224, 122, 98, 0.85); background: rgba(224, 122, 98, 0.16); }
@@ -324,7 +356,13 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .qty-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
 .qty { display: inline-flex; align-items: center; gap: 4px; }
 .qty-value { min-width: 1.4em; text-align: center; font-weight: 700; }
-.queue-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; }
+.queue-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0; width: 100%; }
+.queue-row > span, .proposal p {
+  flex: 1 1 18em;
+  min-width: min(100%, 18em);
+  overflow-wrap: break-word;
+  word-break: normal;
+}
 
 .resolution {
   margin: 0 0 10px;
@@ -444,7 +482,7 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
   padding: 8px 12px 10px;
   background: rgba(22, 16, 12, 0.98);
 }
-.strategy .btn.on { background: var(--brass); color: #1b140c; border-color: transparent; }
+.strategy .btn.on, .turn-strategy .btn.on, .turn-actions .btn.on { background: var(--brass); color: #1b140c; border-color: transparent; }
 .queue-row em { font-style: normal; letter-spacing: 0.04em; }
 .hud-fold { margin: 6px 0; }
 .garrison { color: var(--faint); }
@@ -493,9 +531,9 @@ select, input[type="number"], input[type="range"] {
 }
 .checks { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
 .stack { display: flex; flex-direction: column; gap: 6px; }
-.country-row, .queue-row {
+.country-row {
   display: grid;
-  grid-template-columns: 14px 1fr auto;
+  grid-template-columns: 14px minmax(0, 1fr);
   gap: 8px;
   align-items: center;
   padding: 4px 0;
@@ -507,6 +545,8 @@ select, input[type="number"], input[type="range"] {
   border-right: 0;
   border-top: 0;
 }
+.proposal { margin: 0 0 10px; }
+.proposal p { margin: 0 0 6px; overflow-wrap: break-word; word-break: normal; }
 .swatch { width: 14px; height: 14px; border-radius: 3px; box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.25); }
 .portrait, .sigil { width: 84px; height: 104px; border-radius: 8px; border: 1px solid var(--line); background: rgba(0, 0, 0, 0.15); }
 .identity { display: flex; gap: 10px; align-items: center; }
@@ -603,16 +643,23 @@ body[data-presentation="anime"] .unit-token text { fill: #1c1a33; }
 body[data-presentation="anime"] .pill { background: #fffaf2; }
 
 @media (max-width: 980px) {
-  .shell { height: auto; min-height: 100vh; }
   .command { grid-template-columns: 1fr 1fr; }
-  .stage { grid-template-columns: 1fr; }
-  .map-frame { height: 36vh; min-height: 200px; margin-right: 12px; }
-  .phases { display: none; }
+  .stage { grid-template-columns: 1fr; grid-template-rows: minmax(220px, 1fr) minmax(96px, 24vh); }
+  .map-frame { min-height: 180px; margin-right: 8px; }
   .buy-name { min-width: 5.5em; }
   .resolution { margin-right: 12px; }
   .side { max-height: none; }
   .era-grid, .choice-grid, .choice-grid.two { grid-template-columns: 1fr; }
-  .topbar { align-items: flex-start; flex-direction: column; }
+  .topbar { align-items: center; }
+  .brand p { display: none; }
+}
+@media (max-width: 420px) {
+  .topbar { flex-wrap: wrap; gap: 6px; padding: 6px 8px; }
+  .brand { min-width: 0; flex: 1 1 100%; }
+  .mark { width: 28px; height: 28px; }
+  .top-actions { flex: 1 1 auto; }
+  .turn-actions .btn, .turn-strategy .btn, .top-actions .btn, .top-actions .btn-quiet { padding: 6px 8px; font-size: 13px; }
+  .brand h1 { font-size: 16px; letter-spacing: 0.08em; }
 }
 @media (max-width: 640px) {
   .command { grid-template-columns: 1fr 1fr; gap: 4px 10px; padding: 6px 10px; }
