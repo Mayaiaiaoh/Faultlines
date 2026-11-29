@@ -61,6 +61,10 @@
     frameOnDraw: null,
     casualtyPick: {},
     casualtyToken: "",
+    advisor: [],
+    advisorDraft: "",
+    foldField: false,
+    foldHistory: false
   };
 
   const DISPLAY_KEY = "faultlines.display.v1";
@@ -936,6 +940,15 @@
         }
         ui.notice = "Returned to the order sheet. It has not been resolved.";
       }
+    } else if ((act === "research" || act === "stage-research") && state) {
+      const actorId = renderApi.actingId(state, ui);
+      if (!actorId) ui.notice = "You cannot research on this turn.";
+      else {
+        issue({ type: "research", countryId: actorId, track: node.dataset.track }, { stage: act === "stage-research" });
+        return;
+      }
+    } else if (act === "ask-advisor" && state) {
+      askAdvisor();
     } else if ((act === "buy" || act === "stage-buy") && state) {
       const actorId = renderApi.actingId(state, ui);
       const territory = state.territories[ui.selectedId];
@@ -1061,6 +1074,10 @@
       if (label) label.textContent = String(ui.amount);
       return;
     }
+    if (event.target.dataset && event.target.dataset.field === "advisor") {
+      ui.advisorDraft = event.target.value;
+      return;
+    }
     if (event.target.dataset && event.target.dataset.field === "risk") {
       ui.setup.risk = Number(event.target.value);
       const label = event.target.parentNode;
@@ -1076,6 +1093,11 @@
       return;
     }
     const tag = event.target && event.target.tagName;
+    if (tag === "INPUT" && event.target.dataset && event.target.dataset.field === "advisor" && event.key === "Enter") {
+      event.preventDefault();
+      if (state) askAdvisor();
+      return;
+    }
     if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
     if (state && ui.screen === "game" && (event.key === "+" || event.key === "=" || event.key === "-" || event.key === "_" || event.key === "0")) {
       event.preventDefault();
@@ -1125,10 +1147,38 @@
     }
   }
 
+  function askAdvisor() {
+    const question = ui.advisorDraft || "";
+    const before = state ? JSON.stringify({
+      industry: state.countries[state.activeCountryId] && state.countries[state.activeCountryId].industry,
+      queue: state.orderQueue,
+      engagement: state.engagement && state.engagement.status
+    }) : "";
+    const answer = renderApi.advise(state, question);
+    ui.advisor = ui.advisor || [];
+    ui.advisor.push({ q: question || "(empty)", a: answer });
+    if (ui.advisor.length > 8) ui.advisor.shift();
+    ui.advisorDraft = "";
+    ui.foldField = true;
+    const after = state ? JSON.stringify({
+      industry: state.countries[state.activeCountryId] && state.countries[state.activeCountryId].industry,
+      queue: state.orderQueue,
+      engagement: state.engagement && state.engagement.status
+    }) : "";
+    if (before !== after) ui.notice = "The advisor changed the campaign. That should not happen.";
+    draw();
+  }
+
   function boot() {
     loadDisplay();
     const app = document.getElementById("app");
     app.addEventListener("click", onClick);
+    app.addEventListener("toggle", function (event) {
+      const node = event.target;
+      if (!node || !node.dataset || !node.dataset.fold) return;
+      if (node.dataset.fold === "field") ui.foldField = node.open;
+      if (node.dataset.fold === "history") ui.foldHistory = node.open;
+    }, true);
     app.addEventListener("keydown", function (event) {
       const node = event.target && event.target.closest ? event.target.closest("[data-act='roll-battle']") : null;
       if (!node || node.disabled) return;

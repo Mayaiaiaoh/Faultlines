@@ -355,7 +355,7 @@
   function phaseAllows(phase, type) {
     if (type === "casualties" || type === "continueBattle" || type === "retreat" || type === "autoResolve" || type === "rollBattle") return true;
     if (phase === "simulation") return type !== "advancePhase" && type !== "place";
-    if (phase === "purchase") return type === "reinforce" || type === "fortify" || type === "port" || type === "base" || type === "allegiance" || type === "openHostilities" || type === "escort" || type === "reopen";
+    if (phase === "purchase") return type === "reinforce" || type === "fortify" || type === "port" || type === "base" || type === "research" || type === "allegiance" || type === "openHostilities" || type === "escort" || type === "reopen";
     if (phase === "combatMove") return type === "attack";
     if (phase === "combat") return false;
     if (phase === "noncombat") return type === "move" || type === "explore" || type === "escort";
@@ -382,11 +382,12 @@
       if (!hits.length) return;
       trade.push(territory.name + " loses 1 (" + hits.map(function (lane) { return lane.name; }).join(", ") + ")");
     });
-    country.industry = Math.min(12, country.industry + income);
+    const works = researchOwned(state, id, "works") ? 1 : 0;
+    country.industry = Math.min(12, country.industry + income + works);
     country.influence = Math.min(6, country.influence + 1 + claims);
     pushLog(state, {
       kind: "system",
-      text: country.name + " " + (verb || "collects") + " " + income + " industry from supplied territories" + (claims ? ". Strategic holdings add " + claims + " influence" : "") + (trade.length ? ". Shut lanes cut trade: " + trade.join("; ") : "") + ". Influence is " + country.influence + "."
+      text: country.name + " " + (verb || "collects") + " " + income + " industry from supplied territories" + (works ? ". " + researchName(state, "works") + " adds 1" : "") + (claims ? ". Strategic holdings add " + claims + " influence" : "") + (trade.length ? ". Shut lanes cut trade: " + trade.join("; ") : "") + ". Influence is " + country.influence + "."
     });
   }
 
@@ -726,6 +727,7 @@
       combat: null,
       diplomacy: null,
       orderQueue: [],
+      research: {},
       spent: {},
       moved: {},
       purchased: {},
@@ -854,6 +856,41 @@
     return { ok: true };
   }
 
+  const RESEARCH_COST = { strike: 4, screen: 4, works: 3 };
+  const RESEARCH_ERA = {
+    "1914": { strike: ["Artillery tables", "Attack +1 in battle."], screen: ["Trenches", "Defence +1 in battle."], works: ["War industry", "Collect 1 extra industry."] },
+    "1939": { strike: ["Combined arms", "Attack +1 in battle."], screen: ["Radar watch", "Defence +1 in battle."], works: ["War economy", "Collect 1 extra industry."] },
+    "1947": { strike: ["Forward defence", "Attack +1 in battle."], screen: ["Early warning", "Defence +1 in battle."], works: ["Civil industry", "Collect 1 extra industry."] },
+    "2000": { strike: ["Precision kits", "Attack +1 in battle."], screen: ["Air patrol", "Defence +1 in battle."], works: ["Energy trade", "Collect 1 extra industry."] },
+    "2020": { strike: ["Convoy doctrine", "Attack +1 in battle."], screen: ["Port security", "Defence +1 in battle."], works: ["Emergency production", "Collect 1 extra industry."] },
+    "2045": { strike: ["Precision fires", "Attack +1 in battle."], screen: ["Point defence", "Defence +1 in battle."], works: ["Lattice industry", "Collect 1 extra industry."] }
+  };
+
+  function researchTracks(state) {
+    const eraId = state && state.eraId;
+    const copy = RESEARCH_ERA[eraId] || RESEARCH_ERA["1939"];
+    return ["strike", "screen", "works"].map(function (id) {
+      return { id: id, cost: RESEARCH_COST[id], name: copy[id][0], effect: copy[id][1] };
+    });
+  }
+
+  function researchTrack(state, id) {
+    return researchTracks(state).filter(function (track) { return track.id === id; })[0] || null;
+  }
+
+  function researchCost(id) {
+    return RESEARCH_COST[id] || 0;
+  }
+
+  function researchOwned(state, countryId, track) {
+    return !!(state && state.research && state.research[countryId] && state.research[countryId][track]);
+  }
+
+  function researchName(state, track) {
+    const item = researchTrack(state, track);
+    return item ? item.name : track;
+  }
+
   function queuedSpend(state, countryId) {
     let industry = 0;
     let influence = 0;
@@ -866,6 +903,7 @@
       else if (action.type === "port") industry += sites.PORT_COST;
       else if (action.type === "base") industry += sites.BASE_COST;
       else if (action.type === "explore") industry += sites.EXPLORE_COST;
+      else if (action.type === "research") industry += researchCost(action.track);
       else if (action.type === "allegiance") influence += 2;
       else if (action.type === "openHostilities") influence += 1;
       else if (action.type === "reopen") influence += 2;
@@ -928,6 +966,21 @@
       if (territory.defence >= 3) return { ok: false, reason: "Defence is already at 3." };
       const fortPurse = spendable(state, actor);
       if (fortPurse.industry < 3) return { ok: false, reason: "Fortify costs 3 industry. " + Math.max(0, fortPurse.industry) + " remains." };
+      return { ok: true };
+    }
+    if (action.type === "research") {
+      const track = researchTrack(state, action.track);
+      if (!track) return { ok: false, reason: "That research track is not available." };
+      if (researchOwned(state, actor.id, track.id)) return { ok: false, reason: track.name + " is already researched." };
+      const already = (state.orderQueue || []).some(function (queued) {
+        return queued && queued.type === "research" && queued.countryId === actor.id && queued.track === track.id;
+      });
+      if (already) return { ok: false, reason: track.name + " is already staged." };
+      const labPurse = spendable(state, actor);
+      if (labPurse.industry < track.cost) {
+        const staged = labPurse.reserved.industry ? " Staged orders already reserve " + labPurse.reserved.industry + "." : "";
+        return { ok: false, reason: track.name + " costs " + track.cost + " industry. " + Math.max(0, labPurse.industry) + " remains." + staged };
+      }
       return { ok: true };
     }
     if (action.type === "casualties" || action.type === "continueBattle" || action.type === "rollBattle" || action.type === "retreat" || action.type === "autoResolve") {
@@ -1228,6 +1281,16 @@
     if (state.bases && state.bases[to.id]) {
       defenceModifiers += 1;
       notes.push("Base +1");
+    }
+    const attackerId = action.countryId || (state.engagement && state.engagement.countryId);
+    const strike = researchOwned(state, attackerId, "strike") ? 1 : 0;
+    if (strike) {
+      attackModifiers += 1;
+      notes.push(researchName(state, "strike") + " +1");
+    }
+    if (defender && researchOwned(state, defender.id, "screen")) {
+      defenceModifiers += 1;
+      notes.push(researchName(state, "screen") + " +1");
     }
     return {
       attackers: cleanSelection(action.selection),
@@ -1945,8 +2008,12 @@
       defenceModifiers += 1;
       notes.push("Base +1");
     }
-    const attackModifiers = state.combatRules.attackerBonus || 0;
+    let attackModifiers = state.combatRules.attackerBonus || 0;
     if (attackModifiers) notes.push("Era attack bonus +" + attackModifiers);
+    if (researchOwned(state, action.countryId, "strike")) {
+      attackModifiers += 1;
+      notes.push(researchName(state, "strike") + " +1");
+    }
     const garrison = Math.max(1, held.garrison | 0);
     const defenders = { infantry: garrison };
     const defenceRolls = action.defenceRolls || (action.defenceRoll ? Array.from({ length: garrison }, function () { return action.defenceRoll; }) : null);
@@ -2042,6 +2109,13 @@
         territory.damaged = false;
         pushLog(state, { kind: opts.fromAi ? "ai" : "player", text: state.countries[action.countryId].name + " places " + amount + " " + spec.name + " in " + territory.name + "." + (action.blurb ? " " + action.blurb : "") });
       }
+    } else if (action.type === "research") {
+      const track = researchTrack(state, action.track);
+      state.research = state.research || {};
+      state.research[action.countryId] = state.research[action.countryId] || {};
+      state.research[action.countryId][track.id] = true;
+      state.countries[action.countryId].industry -= track.cost;
+      pushLog(state, { kind: opts.fromAi ? "ai" : "player", text: state.countries[action.countryId].name + " researches " + track.name + " for " + track.cost + " industry. " + track.effect });
     } else if (action.type === "fortify") {
       const territory = state.territories[action.territoryId];
       state.countries[action.countryId].industry -= 3;
@@ -2647,6 +2721,7 @@
     const incoming = data.version;
     if (!data.log) data.log = [];
     if (!data.orderQueue) data.orderQueue = [];
+    if (!data.research) data.research = {};
     if (!data.spent) data.spent = {};
     if (!data.moved) data.moved = {};
     if (!data.purchased) data.purchased = {};
@@ -2725,6 +2800,8 @@
     stageAction: stageAction,
     queuedSpend: queuedSpend,
     spendable: spendable,
+    researchTracks: researchTracks,
+    researchOwned: researchOwned,
     commitQueue: commitQueue,
     inSupply: inSupply,
     hostile: hostile,

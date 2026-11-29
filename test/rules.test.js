@@ -815,6 +815,103 @@ assert(buyPage.indexOf('type="range"') === -1, "the purchase slider is gone");
 assert(buyPage.indexOf(">Buy</button>") !== -1, "Buy is an explicit action");
 const zeroBuy = buyPage.split('data-act="buy"')[1] || "";
 assert(zeroBuy.indexOf("disabled") !== -1, "quantity 0 cannot buy");
+assert(buyPage.indexOf("Land") !== -1 && buyPage.indexOf("Air") !== -1 && buyPage.indexOf("Naval") !== -1, "the roster groups land, air, and naval units");
+assert(buyPage.indexOf("Artillery tables") !== -1, "1914 research is on the command HUD");
+assert(buyPage.indexOf('id="other-spend"') !== -1, "fortify, port, and base stay in the command HUD");
+assert(buyPage.indexOf("No battle waiting") !== -1, "an idle battle slot replaces the old report");
+assert(buyPage.indexOf("Battle history") !== -1 && buyPage.indexOf("Ask the advisor") !== -1, "history and the advisor can be opened");
+["purchase", "combatMove", "combat", "noncombat", "mobilize", "collect"].forEach(function (phase) {
+  const sample = playerState({ playerCountryId: "germany" });
+  sample.phase = phase;
+  sample.countries.germany.control = "human";
+  sample.activeCountryId = "germany";
+  const html = render.game(sample, Object.assign({}, sheetUi, { selectedId: "germany", inspectOpen: false, inspectTheatreId: "", inspectId: "" }));
+  assert(html.indexOf(rules.phaseLabel(phase)) !== -1, "phase " + phase + " is on the HUD");
+  assert(html.indexOf('id="reinforcements"') !== -1 && html.indexOf('id="research"') !== -1, "phase " + phase + " still shows spending");
+});
+
+const lab = playerState({ playerCountryId: "germany" });
+lab.phase = "purchase";
+lab.countries.germany.control = "human";
+lab.activeCountryId = "germany";
+lab.countries.germany.industry = 6;
+const stagedLab = rules.stageAction(lab, { type: "research", countryId: "germany", track: "strike" });
+assert(stagedLab.ok, stagedLab.reason || "stage research");
+assert(lab.countries.germany.industry === 6, "staging research does not spend");
+assert(rules.spendable(lab, lab.countries.germany).industry === 2, "staged research reserves its cost");
+const overLab = rules.stageAction(lab, { type: "reinforce", countryId: "germany", territoryId: "germany", unitId: "infantry", amount: 2 });
+assert(!overLab.ok && lab.orderQueue.length === 1, "a purchase past the reserved budget is refused");
+const againLab = rules.stageAction(lab, { type: "research", countryId: "germany", track: "screen" });
+assert(!againLab.ok && lab.orderQueue.length === 1, "a second research past the budget is refused");
+rules.commitQueue(lab, rules.makeRandomRng());
+assert(lab.research.germany.strike === true && lab.countries.germany.industry === 2, "research spends when the queue resolves");
+const ownedLab = rules.applyAction(lab, { type: "research", countryId: "germany", track: "strike" }, rules.makeRandomRng());
+assert(!ownedLab.ok, "a track already owned is refused");
+
+const econ = playerState({ playerCountryId: "germany" });
+econ.countries.germany.control = "human";
+econ.activeCountryId = "germany";
+econ.research = { germany: { works: true } };
+econ.paid = econ.paid || {};
+econ.paid.germany = 2;
+econ.countries.germany.industry = 0;
+econ.phase = "collect";
+rules.applyAction(econ, { type: "advancePhase", countryId: "germany" }, rules.makeRandomRng());
+assert(econ.log.some(function (entry) { return /War industry adds 1/.test(entry.text); }), "works adds industry at collection");
+
+const war = playerState({ playerCountryId: "germany" });
+war.phase = "combatMove";
+war.countries.germany.control = "human";
+war.activeCountryId = "germany";
+war.research = { germany: { strike: true }, france: { screen: true } };
+const armed = rules.applyAction(war, {
+  type: "attack",
+  countryId: "germany",
+  fromId: "germany",
+  toId: "france",
+  selection: { infantry: 1 }
+}, rules.makeRandomRng());
+assert(armed.ok, armed.reason || "human attack waits");
+assert(war.engagement && war.engagement.status === "awaitRoll", "the human roll waits for a click");
+assert(!(war.combat.attackRolls || []).length, "waiting does not roll dice");
+assert(war.combat.modifierNotes.join(" ").indexOf("Artillery tables") !== -1, "strike adds the attack modifier");
+assert(war.combat.modifierNotes.join(" ").indexOf("Trenches") !== -1, "screen adds the defence modifier");
+const rollPage = render.game(war, Object.assign({}, sheetUi, { selectedId: "germany", inspectOpen: false, inspectTheatreId: "", inspectId: "" }));
+assert(rollPage.indexOf(">Roll dice<") !== -1 && rollPage.indexOf("Human roll") !== -1, "the HUD shows the human roll");
+
+const archive = playerState({ playerCountryId: "germany" });
+archive.phase = "purchase";
+archive.countries.germany.control = "human";
+archive.activeCountryId = "germany";
+archive.engagement = null;
+archive.combat = {
+  kind: "battle",
+  seq: 4,
+  summary: "The old fight ended.",
+  attackRolls: [{ name: "Infantry", roll: 2, hit: false, need: 1 }],
+  defenceRolls: [],
+  attackerName: "Germany",
+  defenderName: "France",
+  toName: "France",
+  outcome: "defender",
+  round: 1,
+  rollSource: "human"
+};
+const archived = render.game(archive, Object.assign({}, sheetUi, { selectedId: "germany", inspectOpen: false, inspectTheatreId: "", inspectId: "", hideSeq: 0 }));
+assert(archived.indexOf("Battle history") !== -1 && archived.indexOf("The old fight ended.") > archived.indexOf("Battle history"), "a resolved battle stays in history");
+assert(archived.indexOf("No battle waiting") !== -1 && archived.indexOf(">Roll dice<") === -1, "a resolved battle leaves the dice slot idle");
+
+const saved = JSON.parse(JSON.stringify(playerState()));
+delete saved.research;
+const loadedSave = rules.loadFromString(JSON.stringify(saved));
+assert(loadedSave.ok && loadedSave.state.research && !loadedSave.state.research.germany, "an older save loads without research");
+const advice = playerState({ playerCountryId: "germany" });
+advice.countries.germany.control = "human";
+advice.activeCountryId = "germany";
+const cash = advice.countries.germany.industry;
+const reply = render.advise(advice, "what is the budget");
+assert(reply.indexOf(String(cash)) !== -1, "the advisor answers from the campaign");
+assert(advice.countries.germany.industry === cash && !(advice.orderQueue || []).length, "the advisor does not issue an order");
 
 if (failures.length) {
   console.error(failures.join("\n"));
