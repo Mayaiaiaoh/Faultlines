@@ -610,6 +610,11 @@
     html += "<p>From " + esc(from ? from.name : "the approach") + " · round " + ((engagement.round | 0) || (waiting ? 0 : 1)) + ". Attackers: " + esc(stackLabel(engagement.attackers)) + ". Defenders: " + esc(stackLabel(engagement.defenders)) + ".</p>";
     if (notes) html += "<p>" + esc(notes) + ".</p>";
     else html += "<p>No modifiers.</p>";
+    const faces = rolls.length
+      ? '<div class="dice battle rolling" aria-label="Battle dice">' +
+        diceFaces(engagement.attackRolls, "Attack") +
+        diceFaces(engagement.defenceRolls, "Defence") + "</div>"
+      : "";
     if (rolls.length) {
       html += "<ul class=\"holding-list\">" + rolls.map(function (roll) {
         return "<li>" + esc(roll.name) + " rolls " + roll.roll + (roll.hit ? ", hit" : ", miss") + ". Needs " + roll.need + " or less.</li>";
@@ -622,7 +627,7 @@
       const pick = ui.casualtyPick || {};
       let picked = 0;
       Object.keys(pick).forEach(function (id) { picked += pick[id] | 0; });
-      html += "<p>Choose exactly " + engagement.pending.must + ". Selected " + picked + ".</p><div class=\"stack\">";
+      html += "<p>Choose exactly " + engagement.pending.must + ". Selected " + picked + ".</p><div class=\"stack\">" + faces;
       Object.keys(bag).forEach(function (id) {
         const spec = (rules.unitCatalogue || []).filter(function (unit) { return unit.id === id; })[0];
         html += '<button type="button" class="btn" data-act="casualty-add" data-unit="' + id + '">Mark ' + esc(spec ? spec.name : id) + " (" + bag[id] + " here, " + (pick[id] | 0) + " marked)</button>";
@@ -632,14 +637,14 @@
       html += '<button type="button" class="btn" data-act="auto-resolve">Auto-resolve remaining rounds</button></div>';
     } else if (engagement.status === "decision") {
       const options = rules.retreatOptions ? rules.retreatOptions(state, engagement) : [];
-      html += '<div class="stack"><button type="button" class="btn primary roll-wait" data-act="roll-battle" aria-label="Roll dice">Roll dice</button>';
+      html += '<div class="stack">' + faces + '<button type="button" class="btn primary roll-wait" data-act="roll-battle" aria-label="Roll dice">Roll dice</button>';
       html += '<button type="button" class="btn" data-act="auto-resolve">Auto-resolve remaining rounds</button>';
       options.forEach(function (option) {
         html += '<button type="button" class="btn" data-act="retreat" data-to="' + option.id + '">Retreat to ' + esc(option.name) + "</button>";
       });
       html += "</div>";
     } else if (waiting || engagement.status === "awaitRoll") {
-      html += '<button type="button" class="btn primary roll-wait" data-act="roll-battle" aria-label="Roll dice">Roll dice</button>';
+      html += '<div class="stack"><button type="button" class="btn primary roll-wait" data-act="roll-battle" aria-label="Roll dice">Roll dice</button></div>';
     }
     if (later) html += "<p class=\"faint\">" + later + " staged order" + (later === 1 ? " waits" : "s wait") + " until this battle ends.</p>";
     return html;
@@ -1628,8 +1633,9 @@
 
   function diceFaces(rolls, caption) {
     return (rolls || []).map(function (roll) {
-      return die(roll.roll, caption + " " + roll.name);
-    });
+      const mark = roll.hit ? "hit" : "miss";
+      return die(roll.roll, caption + " " + roll.name + " " + mark);
+    }).join("");
   }
 
   function nextActionText(state) {

@@ -352,7 +352,7 @@
         previewPieceDrag(event.clientX, event.clientY);
         return;
       }
-      if (event.target.closest(".zoom-bar, .inspect-hud")) return;
+      if (event.target.closest(".zoom-bar, .inspect-hud, .battle-overlay")) return;
       stopCamera();
       pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       frame.setPointerCapture(event.pointerId);

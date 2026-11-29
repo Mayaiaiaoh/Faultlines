@@ -548,6 +548,10 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
   padding: 8px 12px 10px;
   background: rgba(22, 16, 12, 0.98);
 }
+.battle-overlay .dice { margin: 0 0 8px; }
+.battle-overlay .die { width: 36px; height: 36px; padding: 4px; }
+.battle-overlay .die i { width: 6px; height: 6px; }
+.battle-overlay .die-cap { color: #e6dcc8; }
 .strategy .btn.on, .turn-strategy .btn.on, .turn-actions .btn.on { background: var(--brass); color: #1b140c; border-color: transparent; }
 .queue-row em { font-style: normal; letter-spacing: 0.04em; }
 .hud-fold { margin: 6px 0; }
