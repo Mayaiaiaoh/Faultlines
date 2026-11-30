@@ -1,6 +1,14 @@
 (function (g) {
   "use strict";
 
+  function load(path, key) {
+    if (typeof module !== "undefined" && module.exports && typeof require === "function") return require(path);
+    return g[key];
+  }
+
+  const campaigns = load("./campaign-maps", "FLCampaignMaps");
+  const chronicle = load("./chronicle", "FLChronicle");
+
   function country(spec) {
     return spec;
   }
@@ -11,6 +19,8 @@
       name: "The Powder Keg",
       startYear: 1914,
       endYear: 1918,
+      units: ["infantry", "artillery", "armour", "fighter", "transport", "submarine", "destroyer", "battleship"],
+      rails: true,
       next: "1939",
       political: "The Entente and the Central Powers are already hostile. Italy, the United States, China, Scandinavia, and the Latin Republics are non-aligned and can be courted. Japan begins inside the Entente.",
       techNote: "Trenches. Fortifications add their full value to the defence total.",
@@ -77,6 +87,8 @@
       name: "The Fracture",
       startYear: 1939,
       endYear: 1945,
+      units: ["infantry", "artillery", "armour", "fighter", "bomber", "transport", "submarine", "destroyer", "carrier", "battleship"],
+      rails: true,
       next: "1947",
       political: "Three teams open the war: Europe, the United States, and the Axis. They begin hostile to one another. France stands for Europe, with the United Kingdom waiting to be added to that team. Germany and Italy stand for the Axis, with Japan waiting to be added. The Soviet Union and the non-aligned countries wait until a player brings them in. Germany and the Soviet Union keep a pact at relation 0 until hostilities are opened.",
       techNote: "Combined arms. An attack that commits 5 or more forces gains +1.",
@@ -160,6 +172,8 @@
       name: "The Cold War",
       startYear: 1947,
       endYear: 1962,
+      units: ["infantry", "artillery", "armour", "fighter", "bomber", "transport", "submarine", "destroyer", "carrier", "battleship"],
+      rails: true,
       next: "2000",
       political: "Two blocs and a wide non-aligned middle. Nobody starts at war. Allegiance, aid, and the decision to open hostilities are how a crisis becomes a fight. This is a Cold War, not a third world war already underway.",
       techNote: "Nuclear standoff. Attacks take −1. Opening a new war is a choice, not the opening state.",
@@ -225,6 +239,8 @@
       name: "The Open Decade",
       startYear: 2000,
       endYear: 2008,
+      units: ["infantry", "artillery", "armour", "fighter", "bomber", "transport", "submarine", "destroyer", "carrier", "battleship"],
+      rails: true,
       next: "2020",
       political: "Fictional alternate history for anything beyond the opening seats. The United States, the United Kingdom, France, Germany, Italy, the Russian Federation, China, Japan, and India are the real countries at the table. Scandinavia, the Balkans, Latin America, the Gulf, the Maghreb, Sub-Saharan Africa, and Oceania are each one map grouping, not a union that existed in 2000. Trade, energy, and regional influence are the contest. Nobody starts at war.",
       techNote: "Trade and energy. Sea lanes are open. Industry follows supplied production. This is not a world war, and it is not the later shutdown.",
@@ -301,6 +317,8 @@
       name: "The Long Shutdown",
       startYear: 2020,
       endYear: 2026,
+      units: ["infantry", "artillery", "armour", "fighter", "bomber", "transport", "submarine", "destroyer", "carrier", "battleship"],
+      rails: true,
       next: "2045",
       political: "Fictional alternate history. A made-up global shutdown closes major shipping lanes. Trade, port access, supply, and diplomatic pressure are the crisis. The Northern Compact and the Meridian Compact are invented alignments for this scenario. This is not a record of any real war in 2020, and it is not a record of any real shutdown. Nobody starts at war. It is not the 2045 Lattice War.",
       techNote: "Trade shock. A shut sea lane is not a supply path, and each supplied end loses 1 industry until that lane is escorted or reopened. Land borders stay open. Attacks have no extra bonus.",
@@ -377,6 +395,8 @@
       name: "The Lattice War",
       startYear: 2045,
       endYear: 2052,
+      units: ["infantry", "artillery", "armour", "fighter", "bomber", "transport", "submarine", "destroyer", "carrier", "battleship"],
+      rails: true,
       next: null,
       political: "The Atlantic Accord and the Meridian Pact are hostile. Six compacts remain non-aligned and can change the war by allegiance. Precision fires favour the attacker and blunt forts.",
       techNote: "Precision fires. Attacks gain +1. Fortifications count at half, rounded down.",
@@ -419,10 +439,27 @@
       relationOverrides: [],
       order: ["eurasia", "eastasia", "nac", "europa", "med", "nile", "india", "austral", "sahel", "andes"],
       successors: {}
-    }
+    },
   };
 
-  const api = { ERAS: ERAS };
+  ERAS["1588"] = campaigns.armada;
+  ERAS["1775"] = campaigns.colonies;
+  ERAS["1947"].board = campaigns.vietnamBoard;
+  ERAS["1947"].territories.vietnam = campaigns.vietnamTerritory;
+  ERAS["1947"].territories.hanoi = { owner: "vietminh", units: { infantry: 2 }, forces: 2, defence: 1, production: 1, strategic: 2 };
+  ERAS["1947"].territories.saigon = { owner: "france", units: { infantry: 1 }, forces: 1, defence: 1, production: 1, strategic: 2 };
+  ERAS["1947"].factions.push({ id: "local", name: "Local forces", war: false, color: "#6b4a32" });
+  ERAS["1947"].countries.push({ id: "vietminh", name: "Viet Minh", factionId: "local", capital: "hanoi", profile: "defensive", loyalty: 4, accent: "#6b4a32" });
+  ERAS["1947"].order.splice(ERAS["1947"].order.indexOf("france") + 1, 0, "vietminh");
+  ERAS["1947"].relationOverrides = (ERAS["1947"].relationOverrides || []).concat([{ a: "france", b: "vietminh", value: -2 }]);
+  ERAS["1947"].events = chronicle.indochinaEvents;
+  ERAS["1947"].sources = (ERAS["1947"].sources || []).concat(campaigns.vietnamSources).concat([
+    "Office of the Historian, Dien Bien Phu and the Fall of French Indochina, 1954: after the 1946 talks failed, general war broke out in northern Vietnam between French troops and the Viet Minh. American combat troops were not committed in that war. https://history.state.gov/milestones/1953-1960/dien-bien-phu"
+  ]);
+  ERAS["1947"].limits = (ERAS["1947"].limits ? ERAS["1947"].limits + " " : "") + campaigns.vietnamLimits;
+  ERAS["1863"] = chronicle.gettysburg;
+
+  const api = { ERAS: ERAS, LIBRARY: chronicle.library };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   g.FLEras = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

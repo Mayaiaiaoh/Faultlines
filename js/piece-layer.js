@@ -133,7 +133,13 @@
     return slots;
   }
 
-  function anchorOf(id, domain) {
+  function anchorOf(id, domain, state) {
+    if (state && state.board && state.board.points && state.board.points[id]) {
+      const point = state.board.points[id];
+      const seaZone = state.board.kind && state.board.kind[id] === "sea";
+      if (domain === "sea" && !seaZone) return { x: point[0], y: point[1] + 36 };
+      return { x: point[0], y: point[1] };
+    }
     const kind = domain === "sea" ? "sea" : domain === "air" ? "air" : "land";
     const placed = g.FLMap.point ? g.FLMap.point(id, kind) : null;
     if (placed) return placed;
@@ -223,7 +229,8 @@
     const handles = [];
     const phase = rules.phaseOf(state);
     const actor = state.countries[state.activeCountryId];
-    mapIds().forEach(function (id) {
+    const pieceIds = state.board && state.board.ids ? state.board.ids : mapIds();
+    pieceIds.forEach(function (id) {
       const territory = state.territories[id];
       const owner = state.countries[territory.ownerId];
       if (!owner) return;
@@ -243,17 +250,17 @@
       groups.forEach(function (group, groupIndex) {
         const slotN = domainSlot[group.domain] || 0;
         domainSlot[group.domain] = slotN + 1;
-        let anchor = anchorOf(id, group.domain);
+        let anchor = anchorOf(id, group.domain, state);
         anchor = {
           x: anchor.x + (slotN % 3) * spread * 0.72,
           y: anchor.y + Math.floor(slotN / 3) * spread * 0.48
         };
         if (carried && (group.id === "fighter" || group.id === "bomber")) {
-          const sea = anchorOf(id, "sea");
+          const sea = anchorOf(id, "sea", state);
           anchor = { x: sea.x + 26, y: sea.y - 18 };
         }
         if (group.id === "submarine") {
-          const sea = anchorOf(id, "sea");
+          const sea = anchorOf(id, "sea", state);
           anchor = { x: sea.x - 22 - slotN * spread * 0.35, y: sea.y + 16 };
         }
         const slots = layout(group.shown);
@@ -295,7 +302,7 @@
     });
     if (phase === "mobilize" && actor && viewer === actor.id && actor.control === "human") {
       const bag = state.purchased && state.purchased[actor.id];
-      const home = anchorOf(actor.capital, "land");
+      const home = anchorOf(actor.capital, "land", state);
       const homePoint = home ? screenOf(svg, home.x, home.y) : null;
       if (bag && homePoint) {
         let slot = 0;

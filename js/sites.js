@@ -29,6 +29,12 @@
     { id: "chagos", name: "Chagos", resource: "strategic", yield: 0, strategic: 3, gateway: "oceania", kind: "base", lon: 72.4, lat: -7.3 }
   ];
 
+  function wrapX(x, width) {
+    const span = width || WIDTH;
+    const wrapped = x % span;
+    return wrapped < 0 ? wrapped + span : wrapped;
+  }
+
   function project(lon, lat) {
     const lambda = lon * Math.PI / 180;
     const phi = Math.max(-84, Math.min(84, lat)) * Math.PI / 180;
@@ -61,6 +67,8 @@
     coastal: coastal,
     forGateway: forGateway,
     project: project,
+    wrapX: wrapX,
+    WIDTH: WIDTH,
     PORT_COST: 4,
     BASE_COST: 3,
     EXPLORE_COST: 3

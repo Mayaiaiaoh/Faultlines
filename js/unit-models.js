@@ -165,6 +165,64 @@
     return mesh.pack();
   }
 
+  function tercio() {
+    const mesh = new Mesh();
+    mesh.box(0, 0, 0, 0.42, 0.28, 0.22, 0);
+    mesh.box(0, 0.28, 0, 0.06, 0.55, 0.06, 1);
+    mesh.box(-0.14, 0.24, 0, 0.04, 0.46, 0.04, 1);
+    mesh.box(0.14, 0.24, 0, 0.04, 0.46, 0.04, 1);
+    return mesh.pack();
+  }
+
+  function cannon() {
+    const mesh = new Mesh();
+    mesh.box(0, 0, 0, 0.52, 0.1, 0.3, 0);
+    mesh.box(0.06, 0.1, 0, 0.46, 0.12, 0.12, 1);
+    mesh.box(-0.16, 0.1, 0.16, 0.08, 0.16, 0.08, 0);
+    mesh.box(-0.16, 0.1, -0.16, 0.08, 0.16, 0.08, 0);
+    return mesh.pack();
+  }
+
+  function lineInfantry() {
+    const mesh = new Mesh();
+    mesh.box(0, 0, 0, 0.62, 0.2, 0.12, 0);
+    mesh.box(0, 0.2, 0.08, 0.56, 0.06, 0.04, 1);
+    return mesh.pack();
+  }
+
+  function galleon() {
+    const mesh = new Mesh();
+    base(mesh, 1.15, 0.46);
+    mesh.box(0, 0.05, 0, 0.86, 0.12, 0.26, 0);
+    mesh.box(0, 0.16, -0.28, 0.3, 0.16, 0.22, 1);
+    mesh.box(0, 0.14, 0.3, 0.22, 0.1, 0.16, 1);
+    mesh.box(0, 0.4, -0.02, 0.03, 0.38, 0.03, 0);
+    mesh.box(0, 0.34, 0.22, 0.03, 0.28, 0.03, 0);
+    return mesh.pack();
+  }
+
+  function frigate() {
+    const mesh = new Mesh();
+    base(mesh, 1.25, 0.4);
+    mesh.box(0, 0.05, 0, 1.0, 0.1, 0.2, 0);
+    mesh.prism(0, 0.05, 0.5, 0.16, 0.1, 0.24, 0);
+    mesh.box(0, 0.32, -0.08, 0.025, 0.36, 0.025, 0);
+    mesh.box(0, 0.28, 0.22, 0.025, 0.3, 0.025, 0);
+    return mesh.pack();
+  }
+
+  function shipOfTheLine() {
+    const mesh = new Mesh();
+    base(mesh, 1.55, 0.5);
+    mesh.box(0, 0.06, 0, 1.2, 0.14, 0.28, 0);
+    mesh.prism(0, 0.06, 0.62, 0.2, 0.12, 0.28, 0);
+    mesh.box(0, 0.16, -0.34, 0.28, 0.12, 0.22, 1);
+    mesh.box(0, 0.38, -0.16, 0.03, 0.36, 0.03, 0);
+    mesh.box(0, 0.42, 0.08, 0.03, 0.4, 0.03, 0);
+    mesh.box(0, 0.34, 0.32, 0.03, 0.3, 0.03, 0);
+    return mesh.pack();
+  }
+
   function destroyer() {
     const mesh = new Mesh();
     base(mesh, 1.4, 0.48);
@@ -221,6 +279,12 @@
     destroyer: destroyer,
     carrier: carrier,
     battleship: battleship,
+    galleon: galleon,
+    frigate: frigate,
+    "ship-of-the-line": shipOfTheLine,
+    tercio: tercio,
+    cannon: cannon,
+    "line-infantry": lineInfantry,
     mass: mass
   };
 

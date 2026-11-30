@@ -55,6 +55,8 @@ The non-commercial licence does not clearly allow this project to carry that mat
 - Changed: Web Mercator projection, Douglas-Peucker simplification at 0.005 degrees, antimeridian repair, and grouping of countries into the sixteen original theatres. Antarctica and a few sub-antarctic islands are drawn and are not a theatre.
 - Credit: Made with Natural Earth. Free vector and raster map data @ naturalearthdata.com.
 - City seats, ports, and airfields in `js/seats.js` are WGS84 positions of the named cities. They were checked by point-in-polygon against these coastlines. They are not a copied gazetteer. Natural Earth remains public domain.
+- The 1588 and 1775 political layers in `js/campaign-maps.js` regroup those same outlines. They do not add a second coastline. Sea zones in those campaigns are schematic shapes drawn at real coordinates, not Natural Earth maritime boundaries. Extra city positions used there are WGS84 points checked the same way.
+- East-west wrap copies the same drawn world. It does not add a coastline. Gettysburg, Hanoi, and Saigon marks are WGS84 points on that map, not a second projection or a new Natural Earth extract.
 
 The raw download is kept out of the repository (`tools/cache/`). The generated file is the asset the game ships.
 

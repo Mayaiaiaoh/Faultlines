@@ -40,7 +40,18 @@
     algiers: [3.059, 36.754, "Algiers"],
     bamako: [-8.003, 12.639, "Bamako"],
     canberra: [149.13, -35.281, "Canberra"],
-    lima: [-77.043, -12.046, "Lima"]
+    lima: [-77.043, -12.046, "Lima"],
+    madrid: [-3.704, 40.417, "Madrid"],
+    kyoto: [135.768, 35.012, "Kyoto"],
+    agra: [78.008, 27.177, "Agra"],
+    prague: [14.438, 50.076, "Prague"],
+    gao: [-0.045, 16.272, "Gao"],
+    philadelphia: [-75.165, 39.953, "Philadelphia"],
+    hanoi: [105.854, 21.028, "Hanoi"],
+    kumasi: [-1.624, 6.688, "Kumasi"],
+    naples: [14.268, 40.852, "Naples"],
+    petersburg: [30.335, 59.934, "Saint Petersburg"],
+    edo: [139.692, 35.689, "Edo"]
   };
 
   const GROUP = "This seat is a grouping. The marker is one city inside the theatre, not a shared capital.";
@@ -102,7 +113,8 @@
       india: seat("delhi", "india", "india"),
       egypt: seat("cairo", "middle-east", "north-africa", "Cairo lies in North Africa on this map. Egypt's capital theatre is the Middle East."),
       scandinavia: seat("stockholm", "scandinavia", "scandinavia", GROUP),
-      latins: seat("mexico", "latin-america", "latin-america", GROUP)
+      latins: seat("mexico", "latin-america", "latin-america", GROUP),
+      vietminh: seat("hanoi", "hanoi", "oceania", "Hanoi is on the Vietnam outline. The coarse map files that outline under Oceania. The scenario capital is the Hanoi marker, not the whole theatre.")
     },
     "2000": {
       usa: seat("washington", "north-america", "north-america"),

@@ -76,7 +76,7 @@
   const DISPLAY_KEY = "faultlines.display.v1";
 
   const MAP_MIN = 1;
-  const MAP_MAX = 24;
+  const MAP_MAX = 140;
 
   function halt() {
     session += 1;
@@ -131,14 +131,24 @@
       return;
     }
     if (ui.map.k > MAP_MAX) ui.map.k = MAP_MAX;
+    wrapMapX();
     const k = ui.map.k;
     const margin = 140;
-    const minX = view.x + margin - 3900 * k;
-    const maxX = view.x + view.w - margin + 200 * k;
     const minY = view.y + margin - 3900 * k;
-    const maxY = view.y + view.h - margin;
-    ui.map.x = Math.min(maxX, Math.max(minX, ui.map.x));
+    const maxY = view.y + view.h - margin + 400 * k;
     ui.map.y = Math.min(maxY, Math.max(minY, ui.map.y));
+  }
+
+  function wrapMapX() {
+    const geo = window.FLGeo;
+    if (!geo || !geo.view || !geo.width || !(ui.map.k > 0)) return;
+    const width = geo.width;
+    const view = geo.view;
+    const center = (view.x + view.w / 2 - ui.map.x) / ui.map.k;
+    let shifted = center % width;
+    if (shifted < 0) shifted += width;
+    const delta = center - shifted;
+    if (Math.abs(delta) > 0.01) ui.map.x += delta * ui.map.k;
   }
 
   function applyMapView() {
@@ -202,13 +212,38 @@
     if (route) route.remove();
   }
 
-  function territoryAt(clientX, clientY) {
-    const stack = document.elementsFromPoint(clientX, clientY);
-    for (let i = 0; i < stack.length; i += 1) {
-      const node = stack[i].closest && stack[i].closest(".territory");
-      if (node) return node.getAttribute("data-id");
+  function territoryIdAt(clientX, clientY) {
+    const target = document.elementFromPoint(clientX, clientY);
+    const direct = target && target.closest && target.closest(".territory");
+    if (direct) return direct.getAttribute("data-id");
+    const copy = target && target.closest && target.closest("use.world-copy, #world-map");
+    if (!copy) return null;
+    const svg = mapSvgEl();
+    const pt = viewPoint(svg, clientX, clientY);
+    const body = document.getElementById("world-body");
+    if (!svg || !pt || !body || !svg.getIntersectionList || !window.FLGeo) return null;
+    const width = window.FLGeo.width || 3600;
+    const worldX = (pt.x - ui.map.x) / ui.map.k;
+    const worldY = (pt.y - ui.map.y) / ui.map.k;
+    const x = ((worldX % width) + width) % width;
+    const rect = svg.createSVGRect();
+    rect.x = ui.map.x + x * ui.map.k;
+    rect.y = ui.map.y + worldY * ui.map.k;
+    rect.width = 2;
+    rect.height = 2;
+    const hits = svg.getIntersectionList(rect, body);
+    for (let i = 0; i < hits.length; i += 1) {
+      const node = hits[i].closest && hits[i].closest(".territory");
+      if (node && body.contains(node)) return node.getAttribute("data-id");
     }
     return null;
+  }
+
+  function territoryAt(clientX, clientY) {
+    const id = territoryIdAt(clientX, clientY);
+    if (!id) return null;
+    const svg = mapSvgEl();
+    return svg ? svg.querySelector('.territory[data-id="' + id + '"]') : null;
   }
 
   function legalDrops(drag, actorId) {
@@ -262,7 +297,9 @@
     }
     route.setAttribute("class", option.kind === "attack" ? "attack" : "move");
     route.setAttribute("points", option.steps.map(function (id) {
-      const at = window.FLMap.point(id, "land");
+      const at = state && state.board && state.board.points && state.board.points[id]
+        ? { x: state.board.points[id][0], y: state.board.points[id][1] }
+        : window.FLMap.point(id, "land");
       return at ? at.x + "," + at.y : "";
     }).filter(Boolean).join(" "));
   }
@@ -392,6 +429,7 @@
         ui.map.k = Math.max(MAP_MIN, Math.min(MAP_MAX, pinch.k * (dist / pinch.dist)));
         ui.map.x = mid.x - pinch.wx * ui.map.k;
         ui.map.y = mid.y - pinch.wy * ui.map.k;
+        wrapMapX();
         applyMapView();
         ui.suppressMapClick = true;
         return;
@@ -409,6 +447,9 @@
       const scale = rect.width / svg.viewBox.baseVal.width;
       ui.map.x = drag.ox + dx / scale;
       ui.map.y = drag.oy + dy / scale;
+      wrapMapX();
+      drag.ox = ui.map.x - dx / scale;
+      drag.oy = ui.map.y - dy / scale;
       applyMapView();
     });
 
@@ -457,7 +498,9 @@
     let maxX = -Infinity;
     let maxY = -Infinity;
     ids.forEach(function (id) {
-      const at = window.FLMap.point(id, "land") || window.FLGeo.theatres[id];
+      const at = state && state.board && state.board.points && state.board.points[id]
+        ? { x: state.board.points[id][0], y: state.board.points[id][1] }
+        : (window.FLMap.point(id, "land") || (window.FLGeo && window.FLGeo.theatres && window.FLGeo.theatres[id]));
       if (!at) return;
       minX = Math.min(minX, at.x);
       maxX = Math.max(maxX, at.x);
@@ -465,12 +508,19 @@
       maxY = Math.max(maxY, at.y);
     });
     if (!isFinite(minX)) return null;
-    const padX = Math.max(280, (maxX - minX) * 0.35);
-    const padY = Math.max(200, (maxY - minY) * 0.35);
-    const bw = Math.max(420, maxX - minX + padX * 2);
-    const bh = Math.max(280, maxY - minY + padY * 2);
+    const spanX = maxX - minX;
+    const spanY = maxY - minY;
+    const marks = state && state.board && state.board.marks;
+    const tight = !!(marks && ids.length && spanX < 80 && spanY < 80 && ids.every(function (id) {
+      return marks[id] && marks[id] < 8;
+    }));
+    const padX = tight ? Math.max(spanX * 0.85, 3) : Math.max(280, spanX * 0.35);
+    const padY = tight ? Math.max(spanY * 0.85, 2.4) : Math.max(200, spanY * 0.35);
+    const bw = tight ? Math.max(spanX + padX * 2, 8) : Math.max(420, spanX + padX * 2);
+    const bh = tight ? Math.max(spanY + padY * 2, 6) : Math.max(280, spanY + padY * 2);
     let k = Math.min(view.w / bw, view.h / bh);
-    k = Math.max(1.15, Math.min(ids.length === 1 ? 2.35 : 2.05, k));
+    const cap = tight ? 120 : (ids.length === 1 ? 2.35 : 2.05);
+    k = Math.max(tight ? 8 : 1.15, Math.min(cap, k));
     const cx = (minX + maxX) / 2;
     const cy = (minY + maxY) / 2;
     return {
@@ -527,8 +577,11 @@
     const ids = [];
     const country = state.countries[state.activeCountryId];
     if (country) {
-      window.FLMap.ids.forEach(function (id) {
-        if (state.territories[id].ownerId === country.id) ids.push(id);
+      Object.keys(state.territories).forEach(function (id) {
+        const territory = state.territories[id];
+        if (!territory || territory.ownerId !== country.id) return;
+        if (state.board && state.board.kind && state.board.kind[id] === "sea") return;
+        ids.push(id);
       });
     }
     if (!ids.length && ui.selectedId) ids.push(ui.selectedId);
@@ -546,10 +599,12 @@
 
   function draw() {
     if (state && ui.seenActive !== state.activeCountryId) {
+      const previous = ui.seenActive;
       ui.seenActive = state.activeCountryId;
       ui.inspectId = state.activeCountryId;
       ui.privacyAck = "";
       ui.highlightType = "";
+      if (previous && !ui.cameraHeld && !state.engagement && !Array.isArray(ui.frameOnDraw)) ui.frameOnDraw = "turn";
     }
     if (state && state.engagement && !ui.cameraHeld) {
       const battleKey = state.engagement.fromId + ">" + state.engagement.toId;
@@ -589,7 +644,7 @@
           const intent = ui.frameOnDraw;
           ui.frameOnDraw = null;
           if (intent === "turn") frameTurn();
-          else frameIds([intent]);
+          else frameIds(Array.isArray(intent) ? intent : [intent]);
         }
       }
     } catch (error) {
@@ -631,7 +686,7 @@
     ui.amount = 1;
     ui.cameraHeld = false;
     ui.map = { x: 0, y: 0, k: 1 };
-    ui.frameOnDraw = ui.selectedId;
+    ui.frameOnDraw = state.board && state.board.frame && state.board.frame.length ? state.board.frame.slice() : ui.selectedId;
     const actor = renderApi.actingId(state, ui);
     if (actor) {
       ui.diploFaction = state.countries[actor].factionId;
@@ -719,6 +774,7 @@
       ui.destId = "";
       ui.pick = {};
     } else if (actorId && picked.ownerId === actorId) ui.selectedId = id;
+    else if (actorId && ui.selectedId && state.territories[ui.selectedId] && state.territories[ui.selectedId].ownerId === actorId) ui.destId = id;
     ui.notice = "";
   }
 
@@ -740,6 +796,19 @@
       if (token !== session || !state) return;
       const current = state.countries[state.activeCountryId];
       if (!current || current.control !== "ai") return;
+      const offer = rules.eventOffers(state)[0];
+      if (offer && offer.actor === current.id) {
+        const choice = rules.chooseEventChoice(state, current.id, offer);
+        if (choice) {
+          const decided = rules.applyAction(state, {
+            type: "eventChoice",
+            countryId: current.id,
+            eventId: offer.id,
+            choiceId: choice.id
+          }, rng, { fromAi: true });
+          if (!decided.ok) rules.pushLog(state, { kind: "ai", text: current.name + " cannot take that decision. " + decided.reason });
+        }
+      }
       const profile = ai.consult(state, current.id, rng);
       const action = ai.chooseAction(state, current.id, profile);
       let followed = null;
@@ -827,15 +896,16 @@
     if (!eras.ERAS[id]) return;
     ui.setup.eraId = id;
     const era = eras.ERAS[id];
-    if (!era.countries.some(function (country) { return country.id === ui.setup.playerCountryId; })) {
-      ui.setup.playerCountryId = era.countries[0].id;
+    const playable = era.countries.filter(function (country) { return country.seat !== false; });
+    if (!playable.some(function (country) { return country.id === ui.setup.playerCountryId; })) {
+      ui.setup.playerCountryId = playable[0].id;
     }
-    if (!era.countries.some(function (country) { return country.id === ui.setup.strategistCountryId; })) {
-      ui.setup.strategistCountryId = era.countries[0].id;
+    if (!playable.some(function (country) { return country.id === ui.setup.strategistCountryId; })) {
+      ui.setup.strategistCountryId = playable[0].id;
     }
     ui.setup.countryControl = {};
     ui.setup.startYear = era.startYear;
-    ui.setup.startSeason = 0;
+    ui.setup.startSeason = era.fixedSeason != null ? era.fixedSeason : 0;
     ui.diploFaction = era.countries[0].factionId;
   }
 
@@ -851,9 +921,9 @@
     }
     const node = event.target.closest("[data-act]");
     if (!node) {
-      const territory = event.target.closest(".territory");
-      if (territory && state && ui.screen === "game") {
-        openInspect(territory.getAttribute("data-id"));
+      const territoryId = territoryIdAt(event.clientX, event.clientY);
+      if (territoryId && state && ui.screen === "game") {
+        openInspect(territoryId);
         draw();
         return;
       }
@@ -865,6 +935,20 @@
     }
     const act = node.dataset.act;
     if (act === "era") setEra(node.dataset.era);
+    else if (act === "library") {
+      setEra(node.dataset.era);
+      if (node.dataset.year) ui.setup.startYear = Number(node.dataset.year);
+      if (node.dataset.season != null && node.dataset.season !== "") ui.setup.startSeason = Number(node.dataset.season);
+    } else if (act === "event-choice" && state) {
+      const result = rules.applyAction(state, {
+        type: "eventChoice",
+        countryId: state.activeCountryId,
+        eventId: node.dataset.event,
+        choiceId: node.dataset.choice
+      });
+      ui.notice = result.ok ? "The decision is recorded. No unit moved and no die was rolled." : result.reason;
+      if (result.ok) autosave();
+    }
     else if (act === "mode") ui.setup.mode = node.dataset.value === "timeline" ? "timeline" : "turn";
     else if (act === "role") {
       const role = node.dataset.value;
@@ -1075,9 +1159,24 @@
     } else if (act === "pieces") {
       ui.display.pieces = node.dataset.value === "many" ? "many" : "single";
       saveDisplay();
+    } else if (act === "roster") {
+      ui.highlightType = node.dataset.unit || "";
+    } else if (act === "map-menu") {
+      ui.mapMenu = !ui.mapMenu;
+    } else if (act === "local-note") {
+      const input = document.getElementById("local-note");
+      const text = input && input.value.trim();
+      if (text) {
+        ui.localNotes = ui.localNotes || [];
+        ui.localNotes.push(text.slice(0, 240));
+        input.value = "";
+      }
+    } else if (act === "feed-tab") {
+      const tab = node.dataset.tab;
+      ui.feedTab = ui.feedTab === tab ? "" : tab;
     } else if (act === "display-toggle") {
       const key = node.dataset.key;
-      if (key === "names" || key === "lanes" || key === "grid" || key === "sites" || key === "camera") {
+      if (key === "names" || key === "lanes" || key === "grid" || key === "sites" || key === "camera" || key === "rail" || key === "allLanes") {
         ui.display[key] = !ui.display[key];
         saveDisplay();
       }
@@ -1118,19 +1217,15 @@
       const choice = node.dataset.strategy;
       const actor = state.countries[state.activeCountryId];
       if (!actor || (choice !== "defensive" && choice !== "balanced" && choice !== "offensive")) return;
+      actor.doctrine = choice;
       ui.strategy = choice;
       ui.strategyFor = actor.id + ":" + state.round;
       ui.strategyDrop = {};
       ui.dock = "strategy";
-      if (choice === "defensive" || choice === "balanced") {
-        actor.doctrine = choice;
-        ui.notice = actor.name + " will use " + rules.doctrineName(choice) + " if the clock hands this turn to AI.";
-      } else {
-        ui.notice = "Offensive is this turn's intent. The timeout fallback stays " + rules.doctrineName(actor.doctrine || "defensive") + ".";
-      }
+      ui.notice = actor.name + " will use " + rules.doctrineName(choice) + " if the clock hands this turn to AI.";
     } else if (act === "stage-proposal" && state) {
       const actor = state.countries[state.activeCountryId];
-      const intent = ui.strategyFor === (actor && actor.id + ":" + state.round) && ui.strategy ? ui.strategy : (actor && actor.doctrine === "balanced" ? "balanced" : actor && actor.doctrine === "expansionist" ? "offensive" : "defensive");
+      const intent = actor && actor.doctrine ? actor.doctrine : "defensive";
       const match = actor && ai.proposals(state, actor.id, intent).filter(function (item) {
         const action = item.action;
         const key = [action.type, action.fromId || "", action.toId || "", action.territoryId || "", action.unitId || "", action.track || "", action.targetCountryId || ""].join(":");

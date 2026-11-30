@@ -9,6 +9,7 @@
   }
 
   const rules = load("./rules", "FLRules");
+  const units = load("./units", "FLUnits");
 
   function adaptProfile(own, recommended) {
     if (own === recommended) return own;
@@ -61,7 +62,7 @@
   function threat(state, territoryId) {
     const territory = state.territories[territoryId];
     let enemy = 0;
-    rules.neighboursOf(territoryId).forEach(function (id) {
+    rules.neighboursOf(territoryId, state).forEach(function (id) {
       const other = state.territories[id];
       if (rules.hostile(state, territory.ownerId, other.ownerId)) enemy += other.forces;
     });
@@ -71,7 +72,7 @@
   function threshold(profile) {
     if (profile === "defensive") return 1.45;
     if (profile === "balanced") return 1.28;
-    if (profile === "expansionist") return 1.02;
+    if (profile === "expansionist" || profile === "offensive") return 1.02;
     if (profile === "opportunistic") return 1.15;
     if (profile === "diplomatic") return 1.35;
     return 1.25;
@@ -87,13 +88,23 @@
   }
 
   function landIn(bag) {
-    return (bag && bag.infantry | 0) + (bag && bag.artillery | 0) + (bag && bag.armour | 0);
+    let total = 0;
+    Object.keys(bag || {}).forEach(function (id) {
+      const spec = units.byId[id];
+      if (spec && spec.domain === "land") total += bag[id] | 0;
+    });
+    return total;
   }
 
   function onlyLand(bag, seats) {
     const send = {};
     let left = seats;
-    ["infantry", "artillery", "armour"].forEach(function (id) {
+    const order = ["infantry", "artillery", "armour", "tercio", "cannon", "line-infantry"];
+    Object.keys(bag || {}).forEach(function (id) {
+      const spec = units.byId[id];
+      if (spec && spec.domain === "land" && order.indexOf(id) === -1) order.push(id);
+    });
+    order.forEach(function (id) {
       const n = Math.min((bag && bag[id]) | 0, left);
       if (n > 0) {
         send[id] = n;
@@ -106,7 +117,7 @@
   function attackSelection(state, territory, country, toId, profile, need, defence) {
     const keep = territory.id === country.capital ? 2 : 1;
     let selection = rules.draftSelection(state, territory.id, toId, keep);
-    const aggressive = profile === "expansionist" || profile === "opportunistic";
+    const aggressive = profile === "expansionist" || profile === "offensive" || profile === "opportunistic";
     if (aggressive && rules.unitStrength(selection) / Math.max(1, defence) + 0.001 < need) {
       const committed = rules.draftSelection(state, territory.id, toId, 0);
       if (rules.unitStrength(committed) > rules.unitStrength(selection)) selection = committed;
@@ -183,8 +194,10 @@
 
   function gatherCandidates(state, countryId, profile) {
     const country = state.countries[countryId];
+    const behavior = profile === "offensive" ? "expansionist" : profile;
+    const label = profile === "offensive" ? "Offensive" : profile;
     const risk = state.settings.risk || 0;
-    const need = threshold(profile) - (risk / 100) * 0.4;
+    const need = threshold(behavior) - (risk / 100) * 0.4;
     const floor = 26 - risk * 0.12;
     const candidates = [];
     const phase = state.phase || "purchase";
@@ -225,7 +238,7 @@
         const ratio = amount / Math.max(1, defence);
         let attackScore = dest.strategic * 4 + (amount - defence) * 7 - option.cost;
         if (defender.capital === dest.id) attackScore += 22;
-        if (profile === "expansionist") attackScore += 8;
+        if (behavior === "expansionist") attackScore += 8;
         if (profile === "diplomatic") attackScore -= 8;
         if (profile === "defensive") attackScore -= 4;
         if (!rules.hostile(state, countryId, defender.id)) {
@@ -237,7 +250,7 @@
           candidates.push({
             score: attackScore - 6,
             action: opening,
-            blurb: country.name + " (" + profile + ") opens hostilities with " + defender.name + " before a move on " + dest.name + "."
+            blurb: country.name + " (" + label + ") opens hostilities with " + defender.name + " before a move on " + dest.name + "."
           });
           return;
         }
@@ -248,10 +261,10 @@
         candidates.push({
           score: attackScore,
           action: attack,
-          blurb: country.name + " (" + profile + ") attacks " + dest.name + " from " + territory.name + " with " + amount + " along " + option.cost + " theatres."
+          blurb: country.name + " (" + label + ") attacks " + dest.name + " from " + territory.name + " with " + amount + " along " + option.cost + " theatres."
         });
       });
-      if (phase === "combatMove" && (profile === "expansionist" || profile === "opportunistic")) {
+      if (phase === "combatMove" && (behavior === "expansionist" || profile === "opportunistic")) {
         const actorFaction = rules.factionById(state, country.factionId);
         if (actorFaction && actorFaction.war) {
           board.blocked.forEach(function (option) {
@@ -266,14 +279,14 @@
             const ratio = amount / Math.max(1, defence);
             let attackScore = dest.strategic * 4 + (amount - defence) * 7 - option.cost;
             if (holder.capital === dest.id) attackScore += 22;
-            if (profile === "expansionist") attackScore += 8;
+            if (behavior === "expansionist") attackScore += 8;
             if (ratio + 0.001 < need || attackScore < floor) return;
             const opening = { type: "openHostilities", countryId: countryId, targetCountryId: holder.id };
             if (!rules.legalAction(state, opening).ok) return;
             candidates.push({
               score: attackScore - 6,
               action: opening,
-              blurb: country.name + " (" + profile + ") opens hostilities with " + holder.name + " before landing on " + dest.name + "."
+              blurb: country.name + " (" + label + ") opens hostilities with " + holder.name + " before landing on " + dest.name + "."
             });
           });
         }
@@ -305,7 +318,7 @@
           candidates.push({
             score: bestScore,
             action: action,
-            blurb: country.name + " (" + profile + ") reinforces " + best.name + " against nearby enemy strength."
+            blurb: country.name + " (" + label + ") reinforces " + best.name + " against nearby enemy strength."
           });
         }
       }
@@ -319,7 +332,7 @@
         });
         const laden = coasts.filter(function (territory) { return landIn(territory.units) > 0; })[0];
         const coast = laden || coasts[0];
-        const aggressive = profile === "expansionist" || profile === "opportunistic";
+        const aggressive = behavior === "expansionist" || profile === "opportunistic";
         if (coast && (laden || aggressive)) {
           const action = { type: "reinforce", countryId: countryId, territoryId: coast.id, unitId: "transport", amount: 1 };
           if (rules.legalAction(state, action).ok) {
@@ -392,7 +405,7 @@
         candidates.push({
           score: score,
           action: action,
-          blurb: country.name + " (" + profile + ") proposes that " + other.name + " join " + rules.factionName(state, country.factionId) + "."
+          blurb: country.name + " (" + label + ") proposes that " + other.name + " join " + rules.factionName(state, country.factionId) + "."
         });
       });
     }
@@ -400,7 +413,7 @@
     if ((phase === "purchase" || phase === "simulation" || phase === "orders") && rules.researchTracks) {
       rules.researchTracks(state).forEach(function (track) {
         const prefer = (profile === "defensive" && track.id === "screen")
-          || (profile === "expansionist" && track.id === "strike")
+          || (behavior === "expansionist" && track.id === "strike")
           || (profile === "balanced" && track.id === "works");
         if (!prefer) return;
         const action = { type: "research", countryId: countryId, track: track.id };
@@ -425,7 +438,7 @@
       return {
         type: "endTurn",
         countryId: countryId,
-        blurb: gathered.country.name + " (" + profile + ") holds. No order cleared the risk line."
+        blurb: gathered.country.name + " (" + (profile === "offensive" ? "Offensive" : profile) + ") holds. No order cleared the risk line."
       };
     }
     const best = candidates[0];
@@ -434,7 +447,8 @@
   }
 
   function proposals(state, countryId, intent) {
-    const profile = intent === "offensive" ? "expansionist" : intent === "balanced" ? "balanced" : "defensive";
+    const known = { offensive: 1, balanced: 1, defensive: 1, expansionist: 1, diplomatic: 1, opportunistic: 1, industrial: 1 };
+    const profile = known[intent] ? intent : "defensive";
     const gathered = gatherCandidates(state, countryId, profile);
     if (!gathered || !gathered.candidates) return [];
     return gathered.candidates.filter(function (item) {

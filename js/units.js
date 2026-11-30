@@ -23,7 +23,13 @@
     { id: "submarine", name: "Submarine", domain: "sea", attack: 2, defence: 1, move: 2, cost: 4, strength: 2 },
     { id: "destroyer", name: "Destroyer", domain: "sea", attack: 2, defence: 2, move: 2, cost: 6, strength: 2 },
     { id: "carrier", name: "Carrier", domain: "sea", attack: 1, defence: 2, move: 2, cost: 10, strength: 3 },
-    { id: "battleship", name: "Battleship", domain: "sea", attack: 4, defence: 4, move: 2, cost: 12, strength: 4 }
+    { id: "battleship", name: "Battleship", domain: "sea", attack: 4, defence: 4, move: 2, cost: 12, strength: 4 },
+    { id: "galleon", name: "Galleon", domain: "sea", attack: 3, defence: 3, move: 1, cost: 8, strength: 3 },
+    { id: "frigate", name: "Frigate", domain: "sea", attack: 2, defence: 2, move: 2, cost: 6, strength: 2 },
+    { id: "ship-of-the-line", name: "Ship of the line", domain: "sea", attack: 4, defence: 4, move: 1, cost: 12, strength: 4 },
+    { id: "tercio", name: "Tercio", domain: "land", attack: 2, defence: 2, move: 1, cost: 3, strength: 2 },
+    { id: "cannon", name: "Cannon", domain: "land", attack: 2, defence: 2, move: 1, cost: 4, strength: 2 },
+    { id: "line-infantry", name: "Line infantry", domain: "land", attack: 1, defence: 2, move: 1, cost: 3, strength: 1 }
   ];
 
   const byId = {};
@@ -31,6 +37,12 @@
 
   function coastal(id) {
     return !!(sites.coastal && sites.coastal(id));
+  }
+
+  function forEra(era) {
+    const ids = era && era.units;
+    if (!ids || !ids.length) return CATALOGUE.slice();
+    return ids.map(function (id) { return byId[id]; }).filter(Boolean);
   }
 
   function cloneUnits(units) {
@@ -86,21 +98,29 @@
     });
   }
 
-  function canPlace(unitId, territoryId) {
+  function canPlace(unitId, territoryId, coastalOverride) {
     const spec = byId[unitId];
     if (!spec) return false;
-    if (spec.domain === "sea") return coastal(territoryId);
+    if (spec.domain === "sea") return coastalOverride == null ? coastal(territoryId) : !!coastalOverride;
     return true;
   }
 
-  function edgeAllows(spec, fromId, toId) {
-    const sea = map.isSea(fromId, toId);
+  function edgeSea(fromId, toId, graph) {
+    if (graph && graph.sea) {
+      const key = fromId < toId ? fromId + "|" + toId : toId + "|" + fromId;
+      return !!graph.sea[key];
+    }
+    return map.isSea(fromId, toId);
+  }
+
+  function edgeAllows(spec, fromId, toId, graph) {
+    const sea = edgeSea(fromId, toId, graph);
     if (spec.domain === "land") return !sea;
     if (spec.domain === "sea") return sea;
     return true;
   }
 
-  function routePath(fromId, toId, unitId, isFriendly, moveCap) {
+  function routePath(fromId, toId, unitId, isFriendly, moveCap, graph) {
     const spec = byId[unitId];
     if (!spec || !fromId || !toId || fromId === toId) return null;
     const budget = moveCap == null ? spec.move : moveCap;
@@ -109,11 +129,11 @@
     seen[fromId] = true;
     while (queue.length) {
       const step = queue.shift();
-      const nexts = map.neighbours[step.id] || [];
+      const nexts = graph ? (graph.neighbours[step.id] || []) : (map.neighbours[step.id] || []);
       for (let i = 0; i < nexts.length; i += 1) {
         const next = nexts[i];
         if (seen[next]) continue;
-        if (!edgeAllows(spec, step.id, next)) continue;
+        if (!edgeAllows(spec, step.id, next, graph)) continue;
         const dist = step.dist + 1;
         if (dist > budget) continue;
         const steps = step.steps.concat(next);
@@ -132,21 +152,21 @@
     return !!routePath(fromId, toId, unitId, isFriendly);
   }
 
-  function explainBlock(fromId, toId, unitId, isFriendly) {
+  function explainBlock(fromId, toId, unitId, isFriendly, graph) {
     const spec = byId[unitId];
-    const name = map.names[toId] || toId;
+    const name = (graph && graph.names && graph.names[toId]) || map.names[toId] || toId;
     if (!spec) return "Unknown unit.";
-    if (routePath(fromId, toId, unitId, isFriendly)) return null;
-    const nexts = map.neighbours[fromId] || [];
-    if (nexts.indexOf(toId) !== -1 && !edgeAllows(spec, fromId, toId)) {
+    if (routePath(fromId, toId, unitId, isFriendly, undefined, graph)) return null;
+    const nexts = graph ? (graph.neighbours[fromId] || []) : (map.neighbours[fromId] || []);
+    if (nexts.indexOf(toId) !== -1 && !edgeAllows(spec, fromId, toId, graph)) {
       if (spec.domain === "land") return spec.name + " cannot cross the sea lane to " + name + ".";
       if (spec.domain === "sea") return spec.name + " cannot move inland to " + name + ".";
       return spec.name + " cannot use that border to reach " + name + ".";
     }
-    if (routePath(fromId, toId, unitId, function () { return true; })) {
+    if (routePath(fromId, toId, unitId, function () { return true; }, undefined, graph)) {
       return "The path to " + name + " crosses a theatre " + spec.name + " cannot enter.";
     }
-    if (routePath(fromId, toId, unitId, isFriendly, 99)) {
+    if (routePath(fromId, toId, unitId, isFriendly, 99, graph)) {
       return spec.name + " moves " + spec.move + ". " + name + " is farther than that.";
     }
     return spec.name + " cannot reach " + name + " by " + (spec.domain === "sea" ? "sea" : spec.domain === "air" ? "air" : "land") + ".";
@@ -292,7 +312,7 @@
   }
 
   function bordersViewer(state, viewerId, territoryId) {
-    const neighbours = map.neighbours[territoryId] || [];
+    const neighbours = state && state.board && state.board.neighbours ? (state.board.neighbours[territoryId] || []) : (map.neighbours[territoryId] || []);
     for (let i = 0; i < neighbours.length; i += 1) {
       const other = state.territories[neighbours[i]];
       if (other && other.ownerId === viewerId) return true;
@@ -378,7 +398,8 @@
     if (!state || !viewerId || !state.countries[viewerId]) return state;
     state.intel = state.intel || {};
     const bag = state.intel[viewerId] || (state.intel[viewerId] = {});
-    map.ids.forEach(function (id) {
+    const watched = state.board && state.board.ids ? state.board.ids : map.ids;
+    watched.forEach(function (id) {
       const seen = look(state, viewerId, id);
       if (seen.status === "unknown") return;
       bag[id] = {
@@ -395,7 +416,8 @@
 
   function sync(state) {
     if (!state || !state.territories) return state;
-    map.ids.forEach(function (id) { adoptTerritory(state.territories[id]); });
+    const present = state.board && state.board.ids ? state.board.ids : map.ids;
+    present.forEach(function (id) { adoptTerritory(state.territories[id]); });
     observe(state, viewerOf(state));
     return state;
   }
@@ -408,8 +430,9 @@
     const resources = treaty === "own" ? "confirmed" : treaty === "allied" ? "shared" : "unknown";
     const memory = state.intel && viewerId ? state.intel[viewerId] : null;
     const territories = [];
-    map.ids.forEach(function (id) {
-      if (state.territories[id].ownerId !== subjectId) return;
+    const ownedIds = state.board && state.board.ids ? state.board.ids : map.ids;
+    ownedIds.forEach(function (id) {
+      if (!state.territories[id] || state.territories[id].ownerId !== subjectId) return;
       const current = look(state, viewerId, id);
       if (current.status !== "unknown") {
         territories.push(current);
@@ -448,6 +471,7 @@
   const api = {
     CATALOGUE: CATALOGUE,
     byId: byId,
+    forEra: forEra,
     strengthOf: strengthOf,
     countOf: countOf,
     compose: compose,

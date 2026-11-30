@@ -132,6 +132,8 @@ Dormant countries do not earn, spend, or act. Turning AI off at setup makes the 
 
 | Era | Name | War factions | Marked years |
 | --- | --- | --- | --- | --- |
+| 1588 | The Armada | England, Spanish Monarchy | 1588 |
+| 1775 | The Thirteen Colonies | Great Britain, Continental Congress | 1775–1783 |
 | 1914 | The Powder Keg | Entente, Central Powers | 1914–1918 |
 | 1939 | The Fracture | Europe, United States, Axis, Comintern | 1939–1945 |
 | 1947 | The Cold War | None. Blocs are not at war | 1947–1962 |
@@ -140,6 +142,18 @@ Dormant countries do not earn, spend, or act. Turning AI off at setup makes the 
 | 2045 | The Lattice War | Atlantic Accord, Meridian Pact | 2045–2052 |
 
 Reaching the horizon shows a notice. It does not swap the scenario.
+
+1588 and 1775 use the same geographic map, projection, and camera as the other scenarios. Their political layer regroups Natural Earth country outlines and adds schematic sea zones at real coordinates. The outlines are modern admin-0 coasts, not surveyed historical frontiers. Spain, Portugal, France, the Low Countries, England, and Ireland are separate where the dataset already separates them. The United Kingdom is one outline, so England and Scotland are not cut apart. The United States outline is one polygon, so the thirteen colonies are not given invented internal borders; Philadelphia, Boston, and Yorktown are marked on that coast. The Armada uses tercios, cannon, galleons, and transports. The Thirteen Colonies uses line infantry, cannon, frigates, ships of the line, and transports. Aircraft, carriers, submarines, and railways are not in those eras. A hostile fleet in a sea zone blockades each adjacent port: that port loses 1 production and cannot refit ships until the zone is cleared. Open water can be entered without a battle. Fleet battles use the same dice, and a transport can land troops on a coast. Railways from 1914 onward are schematic links on the world map, not surveyed lines. Sources and the limits of each political layer are stored on the scenario. Fleet counts are game pieces, not a historical order of battle.
+
+The map wraps from east to west. Panning past Japan continues onto the Americas, and the other way around, on the same projection. The camera recenters by one world width so the copied coast matches the original.
+
+Timeline campaigns and standalone battles use that same map, camera, dice, and Player Board. A battle is a closer view with schematic zones at real coordinates. It is not a separate board. World War I and World War II stay the prominent timeline starts. A timeline event is offered only when its year window, owner, and earlier choices all match. Reaching a year does not declare a war. A choice can spend industry or influence, and it does not move units or roll dice. If the window passes with no choice, the event expires and the log marks that as alternate history.
+
+Gettysburg, morning of 2 July 1863, is the one playable battle. The shared projection cannot separate the ridges, so the playable areas are Chambersburg, Cashtown, Gettysburg, Westminster, and Frederick. The Union holds Gettysburg. Three battle days replace the year clock. Other Civil War battles, and named battles from the World Wars and Vietnam, are library outlines and do not start.
+
+In the Cold War, France and the Viet Minh begin hostile. That is the 1946 outbreak, not an American war. From 1950 through 1954, on the United States turn, and only while France still holds Vietnam, the United States can stay out, send material support, send advisers, or open hostilities. Staying out prevents the later escalation offer. Opening hostilities does not move an army. Hanoi is a Viet Minh seat with its own forces.
+
+An overseas attack has to follow a real route. Land units cross the sea only on a transport, two per ship, and only onto a coast. The route may pass through your own territory, open water, or an ally, and it cannot skip a gap. Ships and aircraft cannot occupy land. A base on your own territory, or on an adjacent ally, lets an aircraft take one extra connection, and only if the route touches that base. A neutral or hostile base does not. Staging an expedition draws the route and does not move units, spend resources, declare war, or roll dice. If the landing is farther than the ships can sail this turn, only the first legal sail can be staged. Human battles still wait for the Roll dice button.
 
 In the 2020 shutdown, five named sea lanes start shut. A shut lane is drawn on the map and listed under Trade lanes, with the theatres and countries at each end. Supply cannot cross that lane. Each supplied theatre on the lane loses 1 industry, and the income line names the lane. A land border is still a route. Escort, with a submarine, destroyer, carrier, or battleship at your end, restores supply and that trade point for you and your allies. Reopen spends 2 influence and restores the lane for everyone, unless the other end is hostile. The turn log records the closure, the escort, and the reopening. Other eras do not use these lanes.
 

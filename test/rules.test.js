@@ -41,7 +41,8 @@ assert(geo.places.every(function (place) { return place.d.indexOf("NaN") === -1;
 Object.keys(scenarios.ERAS).forEach(function (eraId) {
   const era = scenarios.ERAS[eraId];
   const owners = {};
-  map.ids.forEach(function (id) {
+  const ids = era.board && era.board.overlay ? Object.keys(era.territories) : (era.board && era.board.ids ? era.board.ids : map.ids);
+  ids.forEach(function (id) {
     const territory = era.territories[id];
     assert(territory, eraId + " missing " + id);
     owners[territory.owner] = true;
@@ -63,7 +64,9 @@ const supply = playerState();
 assert(rules.inSupply(supply, "india"), "India starts in British supply through Oceania");
 assert(rules.inSupply(supply, "british-isles"), "capital is in supply");
 supply.territories.oceania.ownerId = "japan";
-assert(!rules.inSupply(supply, "india"), "losing Oceania cuts India");
+assert(rules.inSupply(supply, "india"), "an allied Japan in Oceania still connects India");
+supply.territories.oceania.ownerId = "germany";
+assert(!rules.inSupply(supply, "india"), "a hostile fleet in Oceania cuts India");
 assert(rules.inSupply(supply, "british-isles"), "the capital remains supplied");
 
 const ally = playerState();
@@ -1152,6 +1155,268 @@ const machineStrike = rules.applyAction(machineBattle, {
 }, { d6: function () { return 1; } }, { fromAi: true });
 assert(machineStrike.ok && (!machineBattle.engagement || machineBattle.engagement.rollSource === "ai" || machineBattle.combat), "an AI attack still resolves under the AI rules");
 assert(!machineBattle.engagement || machineBattle.engagement.status !== "awaitRoll", "an AI attack does not wait for a human roll");
+
+["1588", "1775"].forEach(function (eraId) {
+  const problems = rules.validateEra(scenarios.ERAS[eraId]);
+  assert(!problems.length, eraId + " validates: " + problems[0]);
+  assert(scenarios.ERAS[eraId].sources && scenarios.ERAS[eraId].sources.length, eraId + " records sources");
+  assert(scenarios.ERAS[eraId].limits, eraId + " records the board limit");
+  assert(scenarios.ERAS[eraId].units.indexOf("fighter") === -1 && scenarios.ERAS[eraId].units.indexOf("carrier") === -1 && scenarios.ERAS[eraId].units.indexOf("submarine") === -1, eraId + " has no aircraft, carriers, or submarines");
+  assert(scenarios.ERAS[eraId].rails === false, eraId + " has no railways");
+});
+assert(scenarios.ERAS["1588"].units.indexOf("galleon") !== -1, "1588 uses galleons");
+assert(scenarios.ERAS["1775"].units.indexOf("ship-of-the-line") !== -1 && scenarios.ERAS["1775"].units.indexOf("frigate") !== -1, "1775 uses frigates and ships of the line");
+assert(scenarios.ERAS["1914"].units.indexOf("carrier") === -1 && scenarios.ERAS["1939"].units.indexOf("carrier") !== -1, "carriers begin with the 1939 list");
+const armada = rules.startCampaign({ eraId: "1588", mode: "turn", role: "player", playerCountryId: "england", aiEnabled: false, clockEnabled: false });
+const armadaPage = render.game(armada, { screen: "game", setup: {}, display: {}, map: { x: 0, y: 0, k: 1 } });
+assert(armadaPage.indexOf("Begin attacks") !== -1 && armadaPage.indexOf("Galleon") !== -1, "the Armada board offers galleons and names the next step");
+assert(armadaPage.indexOf("Carrier") === -1 && armadaPage.indexOf("Field manual") !== -1, "the Armada page has the field manual and no carriers");
+assert(armada.countries.england.control === "human" && armada.activeCountryId === "england", "England opens the Armada when chosen");
+const carrierBuy = rules.legalAction(armada, { type: "reinforce", countryId: "england", territoryId: "england", unitId: "carrier", amount: 1 });
+assert(!carrierBuy.ok, "a carrier cannot be bought in 1588");
+assert(armada.territories.spain && armada.territories.portugal && armada.territories.france && armada.territories.flanders, "Madrid, Lisbon, Paris, and Antwerp are separate areas");
+assert(armada.territories.spain.ownerId === "spain" && armada.territories.portugal.ownerId === "spain" && armada.territories.france.ownerId === "france" && armada.territories.flanders.ownerId === "spain", "Spain owns Iberia and the Netherlands; France owns France");
+assert(armada.board.capitals.spain.city === "Madrid" && armada.board.capitals.france.city === "Paris" && armada.board.ports.portugal.city === "Lisbon" && armada.board.ports.flanders.city === "Antwerp", "the Armada capitals and ports keep their cities");
+assert(armada.countries.open.control === "dormant", "open water does not take a turn");
+const sailed = rules.applyAction(armada, { type: "move", countryId: "england", fromId: "england", toId: "channel", selection: { galleon: 1 } });
+assert(!sailed.ok, "ships do not move during purchase");
+armada.phase = "noncombat";
+const intoChannel = rules.applyAction(armada, { type: "move", countryId: "england", fromId: "england", toId: "channel", selection: { galleon: 1 } });
+assert(intoChannel.ok, intoChannel.reason || "a galleon can enter open water");
+assert(armada.territories.channel.ownerId === "england" && armada.territories.channel.units.galleon === 1, "entering open water occupies the sea zone");
+assert(armada.territories.england.units.galleon === 1, "the ship that stayed in port is still there");
+const colonies = rules.startCampaign({ eraId: "1775", mode: "turn", role: "player", playerCountryId: "america", aiEnabled: false, clockEnabled: false });
+assert(colonies.territories.spain.ownerId === "spain" && colonies.territories.france.ownerId === "france" && colonies.board.capitals.spain.city === "Madrid" && colonies.board.capitals.france.city === "Paris", "1775 keeps Spain and France apart");
+assert(colonies.territories["mid-atlantic"].name.indexOf("Middle") !== -1 && colonies.board.capitals.america.city === "Philadelphia", "Philadelphia marks the middle colonies");
+assert(scenarios.ERAS["1775"].units.indexOf("fighter") === -1 && scenarios.ERAS["1588"].units.indexOf("submarine") === -1, "early campaigns have no aircraft or submarines");
+const blockade = rules.startCampaign({ eraId: "1588", mode: "turn", role: "player", playerCountryId: "england", aiEnabled: false, clockEnabled: false });
+blockade.phase = "combatMove";
+blockade.territories.channel.ownerId = "spain";
+blockade.territories.channel.units = { galleon: 2 };
+rules.syncUnits(blockade);
+const openIncome = rules.productionOf(rules.startCampaign({ eraId: "1588", mode: "turn", role: "player", playerCountryId: "england", aiEnabled: false, clockEnabled: false }), "england");
+const closedIncome = rules.productionOf(blockade, "england");
+assert(closedIncome === openIncome - 1, "a hostile fleet in an adjacent sea zone cuts 1 port income, " + closedIncome + " vs " + openIncome);
+const fleetFight = rules.legalAction(blockade, { type: "attack", countryId: "england", fromId: "england", toId: "channel", selection: { galleon: 1 } });
+assert(fleetFight.ok, fleetFight.reason || "a galleon can fight the fleet blockading its port");
+blockade.phase = "purchase";
+blockade.countries.england.industry = 10;
+const refit = rules.legalAction(blockade, { type: "reinforce", countryId: "england", territoryId: "england", unitId: "galleon", amount: 1 });
+assert(!refit.ok && /blockad/.test(refit.reason), "a blockaded port cannot refit ships: " + refit.reason);
+const offensive = ai.chooseAction(playerState(), "germany", "offensive");
+assert(offensive && offensive.type === "attack" && offensive.blurb.indexOf("(Offensive)") !== -1 && offensive.blurb.indexOf("expansionist") === -1, "offensive attacks under its own name");
+["defensive", "balanced", "offensive"].forEach(function (doctrine) {
+  const clock = playerState({ clockRule: "ai", clockEnabled: true });
+  clock.countries.britain.doctrine = doctrine;
+  clock.countries.britain.control = "human";
+  if (doctrine === "defensive") {
+    clock.phase = "purchase";
+    clock.countries.britain.industry = 8;
+    const stagedBuy = rules.stageAction(clock, { type: "reinforce", countryId: "britain", territoryId: "british-isles", unitId: "infantry", amount: 1 });
+    assert(stagedBuy.ok, stagedBuy.reason || "defensive timeout starts from a staged purchase");
+  } else if (doctrine === "offensive") {
+    clock.phase = "combatMove";
+    clock.orderQueue = [];
+    clock.activeCountryId = "germany";
+    clock.countries.germany.control = "human";
+    clock.countries.germany.doctrine = "offensive";
+    const stagedFight = rules.stageAction(clock, { type: "attack", countryId: "germany", fromId: "germany", toId: "france", selection: { infantry: 1 } });
+    assert(stagedFight.ok, stagedFight.reason || "offensive timeout starts from a staged attack");
+  } else {
+    clock.phase = "noncombat";
+  }
+  const before = doctrine === "offensive" ? clock.countries.germany.doctrine : clock.countries.britain.doctrine;
+  rules.applyClockExpiry(clock, rules.makeSeededRng(4), function (current, id) {
+    return ai.chooseAction(current, id, current.countries[id].doctrine || "defensive");
+  });
+  const seat = doctrine === "offensive" ? "germany" : "britain";
+  assert(clock.countries[seat].control === "human", doctrine + " timeout returns the seat");
+  assert(clock.countries[seat].doctrine === before, doctrine + " timeout keeps the selected strategy");
+  assert(clock.activeCountryId !== seat, doctrine + " timeout hands the turn on");
+  const named = doctrine === "offensive" ? "Offensive" : doctrine === "balanced" ? "Balanced" : "Defensive";
+  assert(clock.log.some(function (entry) { return entry.text.indexOf("under the " + named + " doctrine") !== -1; }), doctrine + " timeout log names " + named);
+  assert(clock.log.some(function (entry) { return entry.text.indexOf("Timeout takeover") !== -1 || entry.text.indexOf("Local clock expired") !== -1; }), doctrine + " timeout is logged");
+  ["Defensive", "Balanced", "Offensive"].forEach(function (other) {
+    if (other === named) return;
+    assert(!clock.log.some(function (entry) { return entry.text.indexOf("under the " + other + " doctrine") !== -1; }), doctrine + " timeout does not log " + other);
+  });
+});
+const shown = playerState();
+shown.countries.britain.doctrine = "offensive";
+const strategyPage = render.game(shown, { screen: "game", setup: {}, display: {}, map: { x: 0, y: 0, k: 1 }, strategy: "defensive", strategyFor: "britain:" + shown.round });
+assert(strategyPage.indexOf('data-strategy="offensive"') !== -1 && strategyPage.indexOf("Timeout strategy: Offensive") !== -1, "the board shows the stored offensive strategy");
+assert(strategyPage.indexOf("does not change the timeout") === -1, "the board no longer describes a separate fallback");
+const routeState = playerState();
+routeState.phase = "combatMove";
+routeState.countries.germany.control = "human";
+routeState.activeCountryId = "germany";
+const infantryBefore = routeState.territories.germany.units.infantry;
+const stagedAttack = rules.stageAction(routeState, {
+  type: "attack", countryId: "germany", fromId: "germany", toId: "france", selection: { infantry: 1 }
+});
+assert(stagedAttack.ok && routeState.territories.germany.units.infantry === infantryBefore && !routeState.engagement, "staging an attack does not move units or roll dice");
+const markup = render.routeMarkup(routeState, { selectedId: "germany" });
+assert(markup.indexOf("order-route") !== -1 && markup.indexOf("attack") !== -1 && markup.indexOf("Attack 1") !== -1, "a staged attack keeps a labeled route");
+
+function namedPlace(x, y, name) {
+  let found = "";
+  geo.places.some(function (place) {
+    if (place.name !== name) return false;
+    if (ringsOf(place.d).some(function (ring) { return ringHolds(ring, x, y); })) {
+      found = place.name;
+      return true;
+    }
+    return false;
+  });
+  return found;
+}
+[["Madrid", -3.704, 40.417, "Spain"], ["Lisbon", -9.139, 38.722, "Portugal"], ["Paris", 2.352, 48.857, "France"], ["Antwerp", 4.402, 51.219, "Belgium"], ["London", -0.128, 51.507, "United Kingdom"], ["Philadelphia", -75.165, 39.953, "United States of America"]].forEach(function (city) {
+  const at = sites.project(city[1], city[2]);
+  assert(namedPlace(at.x, at.y, city[3]) === city[3], city[0] + " sits on the " + city[3] + " outline");
+});
+const worldSvg = render.mapSvg(playerState());
+const armadaSvg = render.mapSvg(armada);
+const colonySvg = render.mapSvg(colonies);
+assert(worldSvg.indexOf('aria-label="World map"') !== -1 && armadaSvg.indexOf('aria-label="World map"') !== -1 && colonySvg.indexOf('aria-label="World map"') !== -1, "1914, 1588, and 1775 share the world map");
+assert(armadaSvg.indexOf(String(geo.view.w)) !== -1 && colonySvg.indexOf(String(geo.view.w)) !== -1 && armadaSvg.indexOf("fill-rule") !== -1, "the historical campaigns draw the same projected coast");
+assert(armada.board.overlay && colonies.board.overlay && armada.board.capitals.spain.city === "Madrid" && colonies.board.capitals.america.city === "Philadelphia", "capitals keep their cities on the shared projection");
+
+const japanSail = rules.startCampaign({ eraId: "1914", mode: "turn", role: "player", playerCountryId: "japan", aiEnabled: false, clockEnabled: false });
+japanSail.phase = "purchase";
+japanSail.activeCountryId = "japan";
+const shipsOnly = rules.planExpedition(japanSail, "japan", "china", { transport: 1, destroyer: 1 });
+assert(!shipsOnly.ok && /cannot occupy/.test(shipsOnly.reason), "ships alone cannot take China: " + shipsOnly.reason);
+japanSail.territories.japan.units.infantry = 1;
+rules.syncUnits(japanSail);
+const closedLanding = rules.planExpedition(japanSail, "japan", "china", { infantry: 1, transport: 1 });
+assert(!closedLanding.ok && /hostilities/i.test(closedLanding.reason), "Japan must open hostilities before the landing: " + closedLanding.reason);
+const openedSea = rules.applyAction(japanSail, { type: "openHostilities", countryId: "japan", targetCountryId: "china" });
+assert(openedSea.ok, openedSea.reason || "Japan can open hostilities with China");
+japanSail.phase = "combatMove";
+const chinaPlan = rules.planExpedition(japanSail, "japan", "china", { infantry: 1, transport: 1 });
+assert(chinaPlan.ok && chinaPlan.steps[0] === "japan" && chinaPlan.steps[chinaPlan.steps.length - 1] === "china", chinaPlan.reason || "Japan has a sea route to China");
+const infantryLeft = japanSail.territories.japan.units.infantry;
+const stagedLanding = rules.stageAction(japanSail, chinaPlan.order);
+assert(stagedLanding.ok && japanSail.territories.japan.units.infantry === infantryLeft && !japanSail.engagement, "staging the landing does not move the infantry or roll dice");
+japanSail.territories.china.units = {};
+rules.syncUnits(japanSail);
+const landed = rules.applyAction(japanSail, chinaPlan.order, null, { fromAi: true });
+assert(landed.ok && japanSail.territories.china.ownerId === "japan" && japanSail.territories.china.units.infantry === 1, landed.reason || "the infantry occupies China");
+
+const indochina = rules.startCampaign({ eraId: "1947", mode: "turn", role: "player", playerCountryId: "japan", aiEnabled: false, clockEnabled: false });
+indochina.phase = "purchase";
+indochina.activeCountryId = "japan";
+indochina.territories.japan.units.infantry = 1;
+rules.syncUnits(indochina);
+const noTransport = rules.planExpedition(indochina, "japan", "vietnam", { infantry: 1 });
+assert(!noTransport.ok && /transport/.test(noTransport.reason), "Vietnam without a transport is blocked: " + noTransport.reason);
+indochina.territories.japan.units.transport = 1;
+rules.syncUnits(indochina);
+const declared = rules.applyAction(indochina, { type: "openHostilities", countryId: "japan", targetCountryId: "france" });
+assert(declared.ok, declared.reason || "Japan borders Vietnam and can open hostilities with France");
+const vietnamPlan = rules.planExpedition(indochina, "japan", "vietnam", { infantry: 1, transport: 1 });
+assert(vietnamPlan.ok && vietnamPlan.steps[vietnamPlan.steps.length - 1] === "vietnam", vietnamPlan.reason || "Japan has a route to Vietnam");
+assert(vietnamPlan.summary.indexOf("Supply") !== -1 && vietnamPlan.summary.indexOf("Staging spends nothing") !== -1, "the expedition states supply and cost before confirmation");
+
+const germanSea = playerState();
+germanSea.phase = "combatMove";
+germanSea.relations["america|germany"] = -2;
+const noPort = rules.planExpedition(germanSea, "germany", "north-america", { infantry: 1 });
+assert(!noPort.ok && /port|sea lane|transport/.test(noPort.reason), "Germany cannot attack across the ocean: " + noPort.reason);
+
+const airReach = playerState();
+airReach.phase = "combatMove";
+airReach.relations["china|france"] = -2;
+const unaided = rules.legalAction(airReach, { type: "attack", countryId: "france", fromId: "france", toId: "china", selection: { fighter: 1 } });
+assert(!unaided.ok, "a fighter cannot reach China in two moves");
+airReach.bases = { germany: true };
+const hostileBase = rules.legalAction(airReach, { type: "attack", countryId: "france", fromId: "france", toId: "china", selection: { fighter: 1 } });
+assert(!hostileBase.ok, "a hostile base does not extend air range");
+airReach.bases = { "british-isles": true };
+const aidedReach = rules.legalAction(airReach, { type: "attack", countryId: "france", fromId: "france", toId: "china", selection: { fighter: 1 } });
+assert(aidedReach.ok, aidedReach.reason || "an adjacent allied base on the route adds one air step");
+airReach.relations["britain|france"] = 0;
+const quietBase = rules.legalAction(airReach, { type: "attack", countryId: "france", fromId: "france", toId: "china", selection: { fighter: 1 } });
+assert(!quietBase.ok, "the same base does not help once the alliance is gone");
+
+assert(sites.wrapX(0, 3600) === 0 && sites.wrapX(3600, 3600) === 0 && sites.wrapX(3601, 3600) === 1, "east wraps onto the west edge");
+assert(Math.round(sites.wrapX(-1, 3600)) === 3599, "west wraps onto the east edge");
+const wrappedSvg = render.mapSvg(rules.startCampaign({ eraId: "1914", mode: "turn", role: "spectator", aiEnabled: false, clockEnabled: false }));
+assert(wrappedSvg.indexOf('id="world-body"') !== -1 && wrappedSvg.indexOf("world-copy") !== -1, "the world map repeats across the date line");
+
+const greatWar = rules.startCampaign({ eraId: "1914", mode: "turn", role: "player", playerCountryId: "britain", aiEnabled: false, clockEnabled: false });
+const secondWar = rules.startCampaign({ eraId: "1939", mode: "turn", role: "player", playerCountryId: "france", aiEnabled: false, clockEnabled: false });
+assert(greatWar.eraId === "1914" && greatWar.year === 1914 && greatWar.activeCountryId === "britain", "1914 still starts");
+assert(secondWar.eraId === "1939" && secondWar.year === 1939 && secondWar.activeCountryId === "france", "1939 still starts");
+
+const earlyIndochina = rules.startCampaign({ eraId: "1947", mode: "turn", role: "player", playerCountryId: "usa", startYear: 1948, aiEnabled: false, clockEnabled: false });
+assert(!rules.eventOffers(earlyIndochina).length, "1948 does not offer the Indochina decision");
+assert(earlyIndochina.territories.hanoi.ownerId === "vietminh" && earlyIndochina.territories.hanoi.units.infantry === 2, "the Viet Minh holds Hanoi with its own force");
+assert(rules.relation(earlyIndochina, "france", "vietminh") < 0 && rules.relation(earlyIndochina, "usa", "vietminh") >= 0, "France is already fighting the Viet Minh; the United States is not");
+const indochinaChoice = rules.startCampaign({ eraId: "1947", mode: "turn", role: "player", playerCountryId: "usa", startYear: 1950, aiEnabled: false, clockEnabled: false });
+const offered = rules.eventOffers(indochinaChoice);
+assert(offered.length === 1 && offered[0].id === "indochina-1950", "1950 offers the Indochina decision to the United States");
+const beforeStacks = JSON.stringify(indochinaChoice.territories);
+const stayed = rules.applyAction(indochinaChoice, { type: "eventChoice", countryId: "usa", eventId: "indochina-1950", choiceId: "stay-out" });
+assert(stayed.ok, stayed.reason || "staying out is legal");
+assert(indochinaChoice.history.flags["indochina-1950"] === "stay-out", "the stay-out choice is recorded");
+assert(JSON.stringify(indochinaChoice.territories) === beforeStacks, "staying out does not move units");
+assert(rules.relation(indochinaChoice, "usa", "vietminh") >= 0, "staying out does not open hostilities");
+indochinaChoice.year = 1954;
+assert(!rules.eventOffers(indochinaChoice).length, "staying out prevents the escalation decision");
+const lostVietnam = rules.startCampaign({ eraId: "1947", mode: "turn", role: "player", playerCountryId: "usa", startYear: 1950, aiEnabled: false, clockEnabled: false });
+lostVietnam.territories.vietnam.ownerId = "vietminh";
+assert(!rules.eventOffers(lostVietnam).length, "the decision is not offered once France no longer holds Vietnam");
+const aidCase = rules.startCampaign({ eraId: "1947", mode: "turn", role: "player", playerCountryId: "usa", startYear: 1950, aiEnabled: false, clockEnabled: false });
+const industryBefore = aidCase.countries.usa.industry;
+const frenchBefore = aidCase.countries.france.industry;
+const aided = rules.applyAction(aidCase, { type: "eventChoice", countryId: "usa", eventId: "indochina-1950", choiceId: "aid" });
+assert(aided.ok && aidCase.countries.usa.industry === industryBefore - 2 && aidCase.countries.france.industry === Math.min(12, frenchBefore + 2), "material support spends industry and does not move units");
+aidCase.year = 1954;
+const escalation = rules.eventOffers(aidCase);
+assert(escalation.length === 1 && escalation[0].id === "indochina-escalation", "aid leaves a later choice");
+const noTroops = rules.applyAction(aidCase, { type: "eventChoice", countryId: "usa", eventId: "indochina-escalation", choiceId: "no-troops" });
+assert(noTroops.ok && rules.relation(aidCase, "usa", "vietminh") >= 0, "refusing combat troops keeps hostilities closed");
+const commitCase = rules.startCampaign({ eraId: "1947", mode: "turn", role: "player", playerCountryId: "usa", startYear: 1950, aiEnabled: false, clockEnabled: false });
+const commitStacks = JSON.stringify(commitCase.territories);
+const warChoice = rules.applyAction(commitCase, { type: "eventChoice", countryId: "usa", eventId: "indochina-1950", choiceId: "commit" });
+assert(warChoice.ok && rules.relation(commitCase, "usa", "vietminh") < 0, warChoice.reason || "direct commitment opens hostilities");
+assert(JSON.stringify(commitCase.territories) === commitStacks, "opening hostilities does not move units");
+const defensiveChoice = rules.chooseEventChoice(indochinaChoice, "usa", scenarios.ERAS["1947"].events[0]);
+assert(defensiveChoice.id === "stay-out", "a defensive doctrine stays out");
+commitCase.countries.usa.doctrine = "offensive";
+const aggressiveChoice = rules.chooseEventChoice(commitCase, "usa", scenarios.ERAS["1947"].events[0]);
+assert(aggressiveChoice.id === "commit", "an offensive doctrine commits");
+
+const gettysburgGame = rules.startCampaign({ eraId: "1863", mode: "turn", role: "player", playerCountryId: "confederacy", aiEnabled: false, clockEnabled: false });
+assert(gettysburgGame.year === 1863 && gettysburgGame.season === 1 && gettysburgGame.battleDay === 1, "Gettysburg opens on day 1 of summer 1863");
+assert(gettysburgGame.territories.gettysburg.ownerId === "union" && gettysburgGame.territories.cashtown.ownerId === "confederacy", "the armies start on their own towns");
+assert(gettysburgGame.board.overlay && gettysburgGame.board.frame.indexOf("gettysburg") !== -1, "Gettysburg uses the shared map frame");
+const fieldPage = render.game(gettysburgGame, { screen: "game", setup: {}, display: {}, map: { x: 0, y: 0, k: 1 } });
+assert(fieldPage.indexOf("Battle objective") !== -1 && fieldPage.indexOf("Gettysburg") !== -1 && fieldPage.indexOf('class="turn-bar"') !== -1, "the battle uses the Player Board");
+gettysburgGame.phase = "combatMove";
+const approach = rules.legalAction(gettysburgGame, { type: "attack", countryId: "confederacy", fromId: "cashtown", toId: "gettysburg", selection: { "line-infantry": 1 } });
+assert(approach.ok, approach.reason || "Cashtown can attack Gettysburg");
+const cashtownFoot = gettysburgGame.territories.cashtown.units["line-infantry"];
+const stagedField = rules.stageAction(gettysburgGame, { type: "attack", countryId: "confederacy", fromId: "cashtown", toId: "gettysburg", selection: { "line-infantry": 1 } });
+assert(stagedField.ok && gettysburgGame.territories.cashtown.units["line-infantry"] === cashtownFoot && !gettysburgGame.engagement, "staging the attack does not move the infantry");
+const waitingField = rules.commitQueue(gettysburgGame);
+assert(waitingField.ok && gettysburgGame.engagement && gettysburgGame.engagement.status === "awaitRoll", "the human battle waits for dice");
+const resolved = rules.startCampaign({ eraId: "1863", mode: "turn", role: "player", playerCountryId: "confederacy", aiEnabled: false, clockEnabled: false });
+resolved.phase = "combatMove";
+resolved.territories.gettysburg.units = { "line-infantry": 1 };
+rules.syncUnits(resolved);
+const occupiedField = rules.applyAction(resolved, {
+  type: "attack", countryId: "confederacy", fromId: "cashtown", toId: "gettysburg", selection: { "line-infantry": 1, cannon: 1 },
+  useProvidedRolls: true, attackRolls: [1, 1], defenceRolls: [6]
+}, { d6: function () { throw new Error("rerolled"); } }, { fromAi: true });
+assert(occupiedField.ok && resolved.territories.gettysburg.ownerId === "confederacy", occupiedField.reason || "surviving land troops can occupy Gettysburg");
+assert(resolved.territories.westminster.ownerId === "union", "the Union army continues after losing Gettysburg");
+const days = rules.startCampaign({ eraId: "1863", mode: "turn", role: "player", playerCountryId: "union", aiEnabled: false, clockEnabled: false, countryControl: { confederacy: "human" } });
+for (let step = 0; step < 6 && !days.winner; step += 1) rules.advanceTurn(days);
+assert(days.year === 1863 && days.winner && days.winner.factionId === "union", "the battle clock settles on day 4 without changing the year");
+assert(scenarios.LIBRARY.filter(function (item) { return item.playable; }).length === 1, "only the Indochina decision is an extra playable library entry");
+assert(scenarios.LIBRARY.some(function (item) { return item.id === "antietam" && !item.playable; }), "Antietam remains an outline");
 
 if (failures.length) {
   console.error(failures.join("\n"));
