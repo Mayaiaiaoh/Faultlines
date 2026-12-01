@@ -1866,6 +1866,7 @@
     if (queued.length && !engagement && own) actions += '<button type="button" class="btn" data-act="commit">Resolve staged orders</button>';
     actions += "</div>";
     let strategy = "";
+    let strategyNote = "";
     if (own && actor) {
       const intent = turnIntent(state, ui, actor);
       strategy = '<div class="turn-strategy" role="group" aria-label="Turn strategy"><span class="turn-label">Strategy</span>';
@@ -1873,7 +1874,8 @@
         strategy += '<button type="button" class="btn' + (intent === choice[0] ? " on" : "") + '" data-act="strategy" data-strategy="' + choice[0] + '" aria-pressed="' + (intent === choice[0] ? "true" : "false") + '">' + choice[1] + "</button>";
       });
       const stored = rules.doctrineName(actor.doctrine || "defensive");
-      strategy += '<p class="strategy-note">Timeout strategy: ' + esc(stored) + ". The clock finishes the turn with this strategy.</p></div>";
+      strategy += "</div>";
+      strategyNote = '<p class="strategy-note">Timeout strategy: ' + esc(stored) + ". The clock finishes the turn with this strategy.</p>";
     }
     let queue = "";
     if (queued.length) {
@@ -1887,13 +1889,14 @@
     if (own && actor && phaseNow === "purchase") tools = purchaseSheet(state, ui, actor, selected) + researchSheet(state, ui, actor) + spendSheet(state, actor, selected);
     else if (own && actor) tools = '<div hidden>' + purchaseSheet(state, ui, actor, selected) + researchSheet(state, ui, actor) + "</div>";
     if (own && actor && phaseNow === "mobilize") tools += placeSheet(state, ui, actor, selected);
-    if (own && state.engagement) tools += '<div class="board-dice">' + battleBody(state, ui) + "</div>";
-    return '<section class="turn-bar" aria-label="Player board">' + status + roster + units +
-      decisionCard(state, actor) +
-      '<p class="turn-hint">' + esc(stepHint(state)) + "</p>" +
-      '<div class="turn-main">' + actions + strategy + "</div>" +
+    const dice = own && state.engagement ? '<div class="board-dice">' + battleBody(state, ui) + "</div>" : "";
+    const extra = dice + decisionCard(state, actor) + strategyNote +
       (tools ? '<div class="board-tools">' + tools + "</div>" : "") +
-      (reason ? '<p class="turn-reason">' + esc(reason) + "</p>" : "") + queue + humanRoll + "</section>";
+      (reason ? '<p class="turn-reason">' + esc(reason) + "</p>" : "") + queue;
+    return '<section class="turn-bar" aria-label="Player board"><div class="turn-face">' + status + roster + units +
+      '<p class="turn-hint">' + esc(stepHint(state)) + "</p>" +
+      '<div class="turn-main">' + actions + strategy + "</div>" + humanRoll + "</div>" +
+      (extra ? '<div class="turn-scroll">' + extra + "</div>" : "") + "</section>";
   }
 
   function ordersCard(state, ui, actor) {
