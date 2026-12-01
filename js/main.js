@@ -583,12 +583,12 @@
       applyMapView();
       return;
     }
-    const duration = Math.max(680, Math.min(1100, 560 + Math.hypot(dx, dy) * 0.28));
+    const duration = Math.max(900, Math.min(1600, 780 + Math.hypot(dx, dy) * 0.35));
     const started = performance.now();
     ui.cameraFlying = true;
     function tick(now) {
       const t = Math.min(1, (now - started) / duration);
-      const e = 1 - Math.pow(1 - t, 3);
+      const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
       const at = focusToMap({
         x: from.x + dx * e,
         y: from.y + dy * e,
