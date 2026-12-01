@@ -241,6 +241,12 @@ assert(staged.ok, staged.reason || "stage");
 rules.applyClockExpiry(queued, rules.makeRandomRng(), function () { return { type: "endTurn" }; });
 assert(queued.purchased.britain.infantry === 1, "queued purchase resolves on expiry");
 assert(queued.territories["british-isles"].forces === 3, "a purchase stays off the map until placement");
+const laying = playerState();
+laying.phase = "purchase";
+const paid = rules.applyAction(laying, { type: "reinforce", countryId: "britain", territoryId: "british-isles", unitId: "infantry", amount: 1 });
+assert(paid.ok && laying.territories["british-isles"].forces === 3, "buying still waits off the map");
+const setDown = rules.applyAction(laying, { type: "place", countryId: "britain", territoryId: "british-isles", unitId: "infantry", amount: 1 });
+assert(setDown.ok && laying.territories["british-isles"].forces === 4, "a bought unit can be placed from the purchase phase");
 
 const bad = rules.loadFromString("{");
 assert(!bad.ok, "broken save");
@@ -817,6 +823,7 @@ assert(buyPage.indexOf('class="turn-bar"') !== -1 && buyPage.indexOf('data-act="
 assert(buyPage.indexOf('data-act="buy-qty"') !== -1, "purchases use quantity buttons");
 assert(buyPage.indexOf('type="range"') === -1, "the purchase slider is gone");
 assert(buyPage.indexOf(">Buy</button>") !== -1, "Buy is an explicit action");
+assert(buyPage.indexOf("token-piece") !== -1 && buyPage.indexOf('id="place-sites"') !== -1, "reinforcements are tokens and bases are listed");
 const zeroBuy = buyPage.split('data-act="buy"')[1] || "";
 assert(zeroBuy.indexOf("disabled") !== -1, "quantity 0 cannot buy");
 assert(buyPage.indexOf("Land") !== -1 && buyPage.indexOf("Air") !== -1 && buyPage.indexOf("Naval") !== -1, "the roster groups land, air, and naval units");

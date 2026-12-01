@@ -794,8 +794,41 @@ body[data-presentation="anime"] .pill { background: #fffaf2; }
 .roster-card { border: 1px solid rgba(230, 210, 170, 0.45); background: transparent; color: #f4ecdc; border-radius: 8px; padding: 2px 8px; font: inherit; cursor: pointer; }
 .roster-card.on, .roster-card[aria-pressed="true"] { background: var(--brass); color: #1b140c; }
 .turn-bar .board-tools { max-height: none; overflow: visible; }
-.turn-bar .buy-grid { display: flex; flex-wrap: nowrap; gap: 4px; overflow-x: auto; flex: 1; min-width: 0; }
+.turn-bar .buy-grid { display: flex; flex-wrap: nowrap; gap: 4px; overflow-x: auto; flex: 1; min-width: 0; align-items: flex-end; }
 .turn-bar .buy-cell { flex: 0 0 auto; }
+.buy-token { display: flex; flex-direction: column; align-items: center; width: 40px; flex: 0 0 auto; gap: 0; }
+.qty-sign {
+  width: 22px; height: 14px; min-height: 14px; padding: 0; border: 0; background: transparent;
+  color: #f4ecdc; font-size: 13px; line-height: 12px; cursor: pointer;
+}
+.token-piece {
+  position: relative; display: block; width: 28px; height: 28px; border-radius: 5px;
+  border: 1px solid rgba(244, 236, 220, 0.55); background: #3d3328;
+}
+.token-piece.sea { border-radius: 50%; background: #1d3344; }
+.token-piece.air { background: #3a3428; }
+.token-count {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  font-size: 12px; font-weight: 700; color: #f4ecdc; pointer-events: none;
+}
+.token-buy {
+  position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; padding: 0;
+  border: 0; background: transparent; color: transparent; font-size: 0; cursor: pointer;
+}
+.token-buy:disabled { cursor: default; }
+.token-piece:has(.token-buy:not(:disabled)) { box-shadow: inset 0 0 0 1px #d7b56d; }
+.token-name {
+  max-width: 40px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 9px; line-height: 12px; color: #c9bba3; text-align: center;
+}
+.place-chip {
+  display: flex; flex-direction: column; align-items: flex-start; flex: 0 0 auto;
+  min-height: 28px; padding: 1px 7px; border-radius: 6px; border: 1px solid var(--line);
+  background: rgba(198, 173, 122, 0.08); color: #f4ecdc; font-size: 11px; line-height: 1.15;
+}
+.place-chip i { font-style: normal; font-size: 9px; letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.72; }
+.place-chip.on { background: #d7b56d; color: #1a1610; border-color: transparent; }
+.place-chip.on i { opacity: 0.8; }
 .board-dice { margin-top: 4px; }
 .map-status, .map-legend, .map-menu {
   position: absolute;

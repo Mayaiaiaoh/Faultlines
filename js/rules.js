@@ -559,7 +559,7 @@
   function phaseAllows(phase, type) {
     if (type === "casualties" || type === "continueBattle" || type === "retreat" || type === "autoResolve" || type === "rollBattle") return true;
     if (phase === "simulation") return type !== "advancePhase" && type !== "place";
-    if (phase === "purchase") return type === "reinforce" || type === "fortify" || type === "port" || type === "base" || type === "research" || type === "allegiance" || type === "openHostilities" || type === "escort" || type === "reopen" || type === "eventChoice";
+    if (phase === "purchase") return type === "reinforce" || type === "place" || type === "fortify" || type === "port" || type === "base" || type === "research" || type === "allegiance" || type === "openHostilities" || type === "escort" || type === "reopen" || type === "eventChoice";
     if (phase === "combatMove") return type === "attack";
     if (phase === "combat") return false;
     if (phase === "noncombat") return type === "move" || type === "explore" || type === "escort";

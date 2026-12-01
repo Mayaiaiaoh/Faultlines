@@ -1490,36 +1490,135 @@
     return cost;
   }
 
+  function shortUnit(spec) {
+    if (!spec) return "";
+    const known = {
+      infantry: "Inf", artillery: "Art", armour: "Arm", fighter: "Ftr", bomber: "Bmr",
+      transport: "Trn", submarine: "Sub", destroyer: "Des", carrier: "Cvr", battleship: "Btl",
+      galleon: "Gal", frigate: "Frg", "ship-of-the-line": "Line", tercio: "Ter", cannon: "Can",
+      "line-infantry": "Line"
+    };
+    return known[spec.id] || spec.name.slice(0, 4);
+  }
+
+  function receives(state, unitId, territoryId) {
+    if (state.board && state.board.coastal) return units.canPlace(unitId, territoryId, !!state.board.coastal[territoryId]);
+    return units.canPlace(unitId, territoryId);
+  }
+
+  function coastHere(state, id) {
+    if (state.board && state.board.coastal) return !!state.board.coastal[id];
+    return units.canPlace("transport", id);
+  }
+
+  function buyAnchor(state, actor, spec, selected) {
+    const ids = Object.keys(state.territories).filter(function (id) {
+      const territory = state.territories[id];
+      return territory && territory.ownerId === actor.id && rules.inSupply(state, id) && receives(state, spec.id, id);
+    });
+    if (!ids.length) return "";
+    if (selected && ids.indexOf(selected.id) !== -1) return selected.id;
+    const port = ids.filter(function (id) { return (state.ports && state.ports[id]) || coastHere(state, id); })[0];
+    if (port) return port;
+    const base = ids.filter(function (id) { return state.bases && state.bases[id]; })[0];
+    if (base) return base;
+    if (actor.capital && ids.indexOf(actor.capital) !== -1) return actor.capital;
+    return ids[0];
+  }
+
+  function tokenStack(opts) {
+    const face = opts.word
+      ? '<span class="token-count">' + opts.value + '</span><button type="button" class="token-buy" data-act="' + opts.wordAct + '" data-unit="' + opts.unitId + '" data-count="' + opts.wordCount + '"' + (opts.place ? ' data-place="' + opts.place + '"' : "") + (opts.ok ? "" : " disabled") + ' title="' + esc(opts.reason || opts.title) + '">' + opts.word + "</button>"
+      : '<span class="token-count">' + opts.value + "</span>";
+    return '<div class="buy-token" title="' + esc(opts.title) + '">' +
+      '<button type="button" class="qty-sign" data-act="' + opts.act + '" data-unit="' + opts.unitId + '" data-dir="up" data-max="' + opts.max + '" aria-label="Increase ' + esc(opts.label) + '">+</button>' +
+      '<span class="token-piece ' + (opts.domain || "land") + '">' + face + "</span>" +
+      '<button type="button" class="qty-sign" data-act="' + opts.act + '" data-unit="' + opts.unitId + '" data-dir="down" data-max="' + opts.max + '" aria-label="Decrease ' + esc(opts.label) + '">−</button>' +
+      '<span class="token-name">' + esc(opts.name) + "</span></div>";
+  }
+
   function purchaseSheet(state, ui, actor, selected) {
     const phase = rules.phaseOf(state);
     const purse = rules.spendable(state, actor);
     const open = phase === "purchase" || phase === "simulation";
-    const home = selected && selected.ownerId === actor.id ? selected : null;
-    const counts = ownedCounts(state, actor.id);
     const cells = [];
     (rules.availableUnits ? rules.availableUnits(state) : (rules.unitCatalogue || [])).forEach(function (spec) {
       const room = purse.industry - draftCost(ui, spec.id);
-      const cap = home && open ? purchaseMax(state, actor, home, spec) : 0;
+      const anchorId = open ? buyAnchor(state, actor, spec, selected && selected.ownerId === actor.id ? selected : null) : "";
+      const anchor = anchorId ? state.territories[anchorId] : null;
+      const cap = anchor ? purchaseMax(state, actor, anchor, spec) : 0;
       const max = Math.min(cap, spec.cost ? Math.floor(Math.max(0, room) / spec.cost) : 0);
       const raw = (ui.buyQty && ui.buyQty[spec.id]) | 0;
       const value = max < 1 ? 0 : Math.max(0, Math.min(max, raw));
       const cost = spec.cost * value;
-      const action = home ? { type: "reinforce", countryId: actor.id, territoryId: home.id, unitId: spec.id, amount: Math.max(1, value) } : null;
-      const probe = action ? rules.legalAction(state, action) : { ok: false, reason: "Select one of your theatres." };
+      const action = anchor ? { type: "reinforce", countryId: actor.id, territoryId: anchor.id, unitId: spec.id, amount: Math.max(1, value) } : null;
+      const probe = action ? rules.legalAction(state, action) : { ok: false, reason: "No base or port can take " + spec.name + "." };
       let verdict = !open
         ? { ok: false, reason: "Purchases are made in Purchase and repair." }
         : (value > 0 ? probe : { ok: false, reason: probe.ok ? "Choose a quantity above 0." : probe.reason });
       if (verdict.ok && cost > room) verdict = { ok: false, reason: "That selection costs " + cost + ". " + Math.max(0, room) + " remains." };
-      cells.push('<div class="buy-cell"><span class="buy-name">' + esc(spec.name) + " <b>" + (counts[spec.id] || 0) + "</b></span>" +
-        '<span class="buy-cost">' + spec.cost + "</span>" +
-        qtyButtons("buy-qty", spec.id, value, max, spec.name) +
-        "<span class=\"buy-total\">" + cost + "</span>" +
-        '<button type="button" class="btn" data-act="buy" data-unit="' + spec.id + '" data-count="' + value + '"' + (verdict.ok ? "" : " disabled") + ' title="' + esc(verdict.reason) + '">Buy</button>' +
-        '<button type="button" class="btn" data-act="stage-buy" data-unit="' + spec.id + '" data-count="' + value + '"' + (verdict.ok ? "" : " disabled") + ' title="' + esc(verdict.reason) + '">Add</button></div>');
+      cells.push(tokenStack({
+        act: "buy-qty",
+        unitId: spec.id,
+        value: value,
+        max: max,
+        label: spec.name,
+        domain: spec.domain,
+        name: shortUnit(spec) + " " + spec.cost,
+        title: spec.name + ", " + spec.cost + " industry. " + (verdict.reason || ""),
+        word: "Buy",
+        wordAct: "buy",
+        wordCount: value,
+        place: anchor ? anchor.id : "",
+        ok: verdict.ok,
+        reason: verdict.reason
+      }));
     });
-    let body = '<div class="buy-row" id="reinforcements"><span class="turn-label">Reinforcements</span>';
-    body += '<div class="buy-grid">' + cells.join("") + "</div></div>";
-    return body;
+    return '<div class="buy-row" id="reinforcements"><span class="turn-label">Reinforcements</span><div class="buy-grid">' + cells.join("") + "</div></div>";
+  }
+
+  function placeKind(state, actor, id) {
+    const base = !!(state.bases && state.bases[id]);
+    const built = !!(state.ports && state.ports[id]);
+    const coast = coastHere(state, id);
+    if (base) return "Base";
+    if (built || coast) return "Port";
+    if (actor.capital === id) return "Capital";
+    return "";
+  }
+
+  function placeBoard(state, ui, actor, selected) {
+    const chips = [];
+    Object.keys(state.territories).forEach(function (id) {
+      const territory = state.territories[id];
+      if (!territory || territory.ownerId !== actor.id || !rules.inSupply(state, id)) return;
+      const kind = placeKind(state, actor, id);
+      const chosen = selected && selected.id === id;
+      if (!kind && !chosen) return;
+      chips.push({ id: id, name: territory.name, kind: kind || "Here", on: chosen, rank: kind === "Base" ? 0 : (kind === "Port" ? 1 : 2) });
+    });
+    chips.sort(function (a, b) { return a.rank - b.rank || a.name.localeCompare(b.name); });
+    const sites = chips.map(function (chip) {
+      return '<button type="button" class="place-chip' + (chip.on ? " on" : "") + '" data-act="select" data-id="' + chip.id + '">' + esc(chip.name) + "<i>" + esc(chip.kind) + "</i></button>";
+    }).join("");
+    const bag = (state.purchased && state.purchased[actor.id]) || {};
+    const held = Object.keys(bag).filter(function (id) { return (bag[id] | 0) > 0; });
+    const phase = rules.phaseOf(state);
+    const open = phase === "purchase" || phase === "mobilize" || phase === "simulation";
+    let holding = "";
+    if (held.length) {
+      holding = '<div class="buy-row" id="holding"><span class="turn-label">To place</span><div class="buy-grid">';
+      held.forEach(function (unitId) {
+        const spec = specById(unitId);
+        const place = selected && open ? rules.legalAction(state, { type: "place", countryId: actor.id, territoryId: selected.id, unitId: unitId, amount: 1 }) : { ok: false, reason: open ? "Choose a base or port." : "Place these in Purchase or Place units." };
+        holding += '<div class="buy-token" title="' + esc((spec ? spec.name : unitId) + " waiting") + '">' +
+          '<span class="token-piece ' + (spec ? spec.domain : "land") + '"><span class="token-count">' + (bag[unitId] | 0) + '</span>' +
+          '<button type="button" class="token-buy" data-act="place" data-unit="' + unitId + '" data-count="1"' + (place.ok ? "" : " disabled") + ' title="' + esc(place.reason || "Place here") + '">Place</button></span>' +
+          '<span class="token-name">' + esc(spec ? shortUnit(spec) : unitId) + "</span></div>";
+      });
+      holding += "</div></div>";
+    }
+    return '<div class="buy-row" id="place-sites"><span class="turn-label">Bases</span><div class="buy-grid">' + sites + "</div></div>" + holding;
   }
 
   function researchSheet(state, ui, actor) {
@@ -1801,7 +1900,16 @@
           const spec = specById(id);
           const max = motion.ready[id];
           const value = Math.max(0, Math.min(max, (ui.pick && ui.pick[id]) | 0));
-          units += '<span class="qty-row"><span>' + esc(spec ? spec.name : id) + "</span>" + qtyButtons("move-qty", id, value, max, spec ? spec.name : id) + "</span>";
+          units += tokenStack({
+            act: "move-qty",
+            unitId: id,
+            value: value,
+            max: max,
+            label: spec ? spec.name : id,
+            domain: spec ? spec.domain : "land",
+            name: spec ? shortUnit(spec) : id,
+            title: (spec ? spec.name : id) + ", " + value + " of " + max
+          });
         });
         let select = '<option value="">Choose a destination</option>';
         options.forEach(function (option) {
@@ -1866,9 +1974,10 @@
       }).join("") + "</div>";
     }
     let tools = "";
-    if (own && actor && phaseNow === "purchase") tools = purchaseSheet(state, ui, actor, selected) + researchSheet(state, ui, actor) + spendSheet(state, actor, selected);
+    if (own && actor && phaseNow === "purchase") tools = purchaseSheet(state, ui, actor, selected) + placeBoard(state, ui, actor, selected) + researchSheet(state, ui, actor) + spendSheet(state, actor, selected);
     else if (own && actor) tools = '<div hidden>' + purchaseSheet(state, ui, actor, selected) + researchSheet(state, ui, actor) + "</div>";
-    if (own && actor && phaseNow === "mobilize") tools += placeSheet(state, ui, actor, selected);
+    if (own && actor && phaseNow === "mobilize") tools += placeBoard(state, ui, actor, selected);
+    else if (own && actor && phaseNow !== "purchase" && state.purchased && state.purchased[actor.id] && Object.keys(state.purchased[actor.id]).some(function (id) { return state.purchased[actor.id][id] > 0; })) tools += placeBoard(state, ui, actor, selected);
     const dice = own && state.engagement ? '<div class="board-dice">' + battleBody(state, ui) + "</div>" : "";
     return '<section class="turn-bar" aria-label="Player board">' + status + roster + tools + units +
       '<div class="turn-main">' + actions + strategy + "</div>" +

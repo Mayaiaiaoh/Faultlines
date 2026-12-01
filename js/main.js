@@ -124,13 +124,15 @@
   function clampMap() {
     const view = window.FLGeo && window.FLGeo.view;
     if (!view) return;
+    if (ui.map.k > MAP_MAX) ui.map.k = MAP_MAX;
+    if (ui.map.k < MAP_MIN) ui.map.k = MAP_MIN;
+    if (ui.cameraFlying) return;
     if (ui.map.k <= MAP_MIN) {
       ui.map.k = MAP_MIN;
       ui.map.x = 0;
       ui.map.y = 0;
       return;
     }
-    if (ui.map.k > MAP_MAX) ui.map.k = MAP_MAX;
     wrapMapX();
     const k = ui.map.k;
     const margin = 140;
@@ -530,33 +532,78 @@
     };
   }
 
+  function viewFocus(mapState) {
+    const view = window.FLGeo && window.FLGeo.view;
+    const k = mapState.k > 0 ? mapState.k : 1;
+    if (!view) return { x: 0, y: 0, k: k };
+    return {
+      x: (view.x + view.w / 2 - mapState.x) / k,
+      y: (view.y + view.h / 2 - mapState.y) / k,
+      k: k
+    };
+  }
+
+  function focusToMap(focus) {
+    const view = window.FLGeo && window.FLGeo.view;
+    if (!view) return { x: 0, y: 0, k: focus.k };
+    return {
+      k: focus.k,
+      x: (view.x + view.w / 2) - focus.x * focus.k,
+      y: (view.y + view.h / 2) - focus.y * focus.k
+    };
+  }
+
   function animateCamera(target) {
     if (!target) return;
     stopCamera();
-    const from = { x: ui.map.x, y: ui.map.y, k: ui.map.k };
+    const geo = window.FLGeo;
+    const saved = { x: ui.map.x, y: ui.map.y, k: ui.map.k };
     ui.map.x = target.x;
     ui.map.y = target.y;
     ui.map.k = target.k;
+    ui.cameraFlying = false;
     clampMap();
-    const next = { x: ui.map.x, y: ui.map.y, k: ui.map.k };
-    const far = Math.abs(next.k - from.k) > 0.03 || Math.abs(next.x - from.x) > 12 || Math.abs(next.y - from.y) > 12;
+    const to = viewFocus(ui.map);
+    const from = viewFocus(saved);
+    ui.map.x = saved.x;
+    ui.map.y = saved.y;
+    ui.map.k = saved.k;
+    const width = geo && geo.width || 0;
+    let dx = to.x - from.x;
+    if (width) {
+      if (dx > width / 2) dx -= width;
+      if (dx < -width / 2) dx += width;
+    }
+    const dy = to.y - from.y;
+    const far = Math.abs(dx) > 8 || Math.abs(dy) > 8 || Math.abs(to.k - from.k) > 0.04;
     if (!far || motionReduced()) {
+      ui.map.x = target.x;
+      ui.map.y = target.y;
+      ui.map.k = target.k;
       applyMapView();
       return;
     }
-    ui.map.x = from.x;
-    ui.map.y = from.y;
-    ui.map.k = from.k;
+    const duration = Math.max(680, Math.min(1100, 560 + Math.hypot(dx, dy) * 0.28));
     const started = performance.now();
-    const duration = 520;
+    ui.cameraFlying = true;
     function tick(now) {
       const t = Math.min(1, (now - started) / duration);
-      const e = easeInOut(t);
-      ui.map.x = from.x + (next.x - from.x) * e;
-      ui.map.y = from.y + (next.y - from.y) * e;
-      ui.map.k = from.k + (next.k - from.k) * e;
+      const e = 1 - Math.pow(1 - t, 3);
+      const at = focusToMap({
+        x: from.x + dx * e,
+        y: from.y + dy * e,
+        k: from.k + (to.k - from.k) * e
+      });
+      ui.map.x = at.x;
+      ui.map.y = at.y;
+      ui.map.k = at.k;
       applyMapView();
-      cameraFrame = t < 1 ? requestAnimationFrame(tick) : 0;
+      if (t < 1) cameraFrame = requestAnimationFrame(tick);
+      else {
+        ui.cameraFlying = false;
+        cameraFrame = 0;
+        applyMapView();
+      }
     }
     cameraFrame = requestAnimationFrame(tick);
   }
@@ -773,8 +820,14 @@
       ui.selectedId = id;
       ui.destId = "";
       ui.pick = {};
-    } else if (actorId && picked.ownerId === actorId) ui.selectedId = id;
-    else if (actorId && ui.selectedId && state.territories[ui.selectedId] && state.territories[ui.selectedId].ownerId === actorId) ui.destId = id;
+      ui.frameOnDraw = id;
+    } else if (actorId && picked.ownerId === actorId) {
+      ui.selectedId = id;
+      ui.frameOnDraw = id;
+    } else if (actorId && ui.selectedId && state.territories[ui.selectedId] && state.territories[ui.selectedId].ownerId === actorId) {
+      ui.destId = id;
+      ui.frameOnDraw = [ui.selectedId, id];
+    }
     ui.notice = "";
   }
 
@@ -997,6 +1050,7 @@
     } else if (act === "select" && state) {
       ui.selectedId = node.dataset.id;
       ui.highlightType = node.dataset.type || "";
+      if (state.territories[ui.selectedId]) ui.frameOnDraw = ui.selectedId;
       const picked = state.territories[ui.selectedId];
       if (picked && rules.viewerFor) {
         const owner = state.countries[picked.ownerId];
@@ -1251,7 +1305,7 @@
       askAdvisor();
     } else if ((act === "buy" || act === "stage-buy") && state) {
       const actorId = renderApi.actingId(state, ui);
-      const territory = state.territories[ui.selectedId];
+      const territory = state.territories[node.dataset.place || ui.selectedId] || state.territories[ui.selectedId];
       const unitId = node.dataset.unit || "infantry";
       const amount = Number(node.dataset.count) || 0;
       if (!actorId || !territory) ui.notice = "Select a theatre you hold.";
@@ -1361,7 +1415,10 @@
       ui.setup.allowStrategists = event.target.checked;
       if (!ui.setup.allowStrategists && ui.setup.role === "strategist") ui.setup.role = "player";
     } else if (field === "stage") ui.stage = event.target.checked;
-    else if (field === "dest") ui.destId = event.target.value;
+    else if (field === "dest") {
+      ui.destId = event.target.value;
+      if (ui.destId && ui.selectedId) ui.frameOnDraw = [ui.selectedId, ui.destId];
+    }
     else if (field === "diplo-target") ui.diploTarget = event.target.value;
     else if (field === "diplo-faction") ui.diploFaction = event.target.value;
     else if (field === "command") ui.commandId = event.target.value;
