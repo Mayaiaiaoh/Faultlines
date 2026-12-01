@@ -1170,7 +1170,7 @@ assert(scenarios.ERAS["1914"].units.indexOf("carrier") === -1 && scenarios.ERAS[
 const armada = rules.startCampaign({ eraId: "1588", mode: "turn", role: "player", playerCountryId: "england", aiEnabled: false, clockEnabled: false });
 const armadaPage = render.game(armada, { screen: "game", setup: {}, display: {}, map: { x: 0, y: 0, k: 1 } });
 assert(armadaPage.indexOf("Begin attacks") !== -1 && armadaPage.indexOf("Galleon") !== -1, "the Armada board offers galleons and names the next step");
-assert(armadaPage.indexOf("Carrier") === -1 && armadaPage.indexOf("Field manual") !== -1, "the Armada page has the field manual and no carriers");
+assert(armadaPage.indexOf("Carrier") === -1 && armadaPage.indexOf("Latest moves") !== -1, "the Armada page has the move strip and no carriers");
 assert(armada.countries.england.control === "human" && armada.activeCountryId === "england", "England opens the Armada when chosen");
 const carrierBuy = rules.legalAction(armada, { type: "reinforce", countryId: "england", territoryId: "england", unitId: "carrier", amount: 1 });
 assert(!carrierBuy.ok, "a carrier cannot be bought in 1588");

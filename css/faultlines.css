@@ -108,19 +108,20 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
   display: flex;
   flex-direction: column;
   gap: 4px;
-  max-height: clamp(156px, 30vh, 248px);
-  overflow: hidden;
+  overflow: visible;
 }
-.turn-face { flex: 0 0 auto; max-height: 168px; overflow: auto; }
 .turn-status { flex-wrap: nowrap; overflow-x: auto; }
-.turn-hint { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.turn-scroll {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: auto;
-  border-top: 1px solid rgba(198, 173, 122, 0.28);
-  padding-top: 4px;
+.turn-objective, .turn-note {
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  color: #e6d7b8;
 }
+.turn-choice { display: flex; flex-wrap: nowrap; gap: 4px; overflow-x: auto; }
+.buy-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.buy-row > .turn-label { flex: 0 0 auto; }
 .turn-status, .turn-actions, .turn-units, .turn-main {
   display: flex;
   flex-wrap: wrap;
@@ -783,17 +784,9 @@ body[data-presentation="anime"] .pill { background: #fffaf2; }
 .strategy-note { margin: 4px 0 0; color: #e6d7b8; font-size: 12px; max-width: 34em; }
 .feed-tabs { display: none; gap: 6px; flex-wrap: wrap; padding: 0 8px 8px; }
 @media (max-width: 800px) {
-  .turn-bar { max-height: clamp(168px, 32vh, 236px); }
-  .turn-bar .board-tools { max-height: none; }
   .board-dice { max-height: none; overflow: visible; }
   .stage { grid-template-rows: minmax(0, 1fr) minmax(72px, 22vh); }
   .map-frame { flex: 1 1 auto; min-height: 0; }
-  .table-feed { display: block; flex: 0 0 auto; max-height: none; overflow: visible; }
-  .table-feed section { display: none; }
-  .table-feed.feed-manual .field-manual,
-  .table-feed.feed-log .turn-feed,
-  .table-feed.feed-note .local-chat { display: block; max-height: none; overflow: visible; }
-  .feed-tabs { display: flex; flex: 0 0 auto; }
 }
 .turn-hint { margin: 0; color: #e6d7b8; font-size: 13px; }
 .turn-allegiance { color: #e6d7b8; }
@@ -801,7 +794,8 @@ body[data-presentation="anime"] .pill { background: #fffaf2; }
 .roster-card { border: 1px solid rgba(230, 210, 170, 0.45); background: transparent; color: #f4ecdc; border-radius: 8px; padding: 2px 8px; font: inherit; cursor: pointer; }
 .roster-card.on, .roster-card[aria-pressed="true"] { background: var(--brass); color: #1b140c; }
 .turn-bar .board-tools { max-height: none; overflow: visible; }
-.turn-bar .buy-grid { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.turn-bar .buy-grid { display: flex; flex-wrap: nowrap; gap: 4px; overflow-x: auto; flex: 1; min-width: 0; }
+.turn-bar .buy-cell { flex: 0 0 auto; }
 .board-dice { margin-top: 4px; }
 .map-status, .map-legend, .map-menu {
   position: absolute;
@@ -819,13 +813,22 @@ body[data-presentation="anime"] .pill { background: #fffaf2; }
 .swatch.sea { background: #b7c9d4; }
 .swatch.rail { background: repeating-linear-gradient(90deg, #8a5a32 0 3px, transparent 3px 7px); }
 .map-menu { top: 46px; right: 8px; width: min(320px, calc(100% - 16px)); padding: 4px; max-height: 50%; overflow: auto; }
-.table-feed { display: grid; grid-template-columns: 1.2fr 1fr 0.9fr; gap: 8px; margin: 8px; flex: 0 0 auto; max-height: min(16vh, 150px); overflow: auto; }
-.table-feed h2 { font-size: 13px; margin: 0 0 4px; }
-.table-feed p, .table-feed li { font-size: 12px; margin: 0 0 4px; }
-.table-feed section { min-width: 0; }
-.local-chat input { flex: 1; min-width: 0; }
+.move-strip {
+  flex: 0 0 34px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  margin: 0;
+  padding: 0 10px;
+  border-top: 1px solid var(--line);
+  background: #15211c;
+  color: #f4ecdc;
+}
+.move-line { flex: 1; min-width: 0; margin: 0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.move-strip input { width: min(16em, 36vw); min-height: 26px; }
+.move-strip .btn { min-height: 26px; padding: 2px 8px; }
 @media (max-width: 800px) {
-  .table-feed { grid-template-columns: 1fr; max-height: min(16vh, 140px); }
   .map-status { max-width: calc(100% - 16px); }
 }
 @media (prefers-reduced-motion: reduce) {
