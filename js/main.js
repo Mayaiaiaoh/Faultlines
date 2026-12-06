@@ -30,7 +30,7 @@
       aiEnabled: true,
       risk: 40,
       clockEnabled: true,
-      clockSeconds: 60,
+      clockSeconds: 120,
       clockRule: "ai",
       allowSpectators: true,
       allowStrategists: true,
@@ -953,10 +953,18 @@
     if (state.clock) {
       const label = clockLabel(state.clock.remaining);
       const warn = state.clock.remaining <= warnAt;
+      const urgent = state.clock.remaining <= (rules.CLOCK_URGENT || 30);
       document.querySelectorAll("[data-clock-time]").forEach(function (node) {
         node.textContent = label;
         if (node.parentElement) node.parentElement.classList.toggle("warn", warn);
       });
+      const panel = document.getElementById("clock-panel");
+      if (panel) {
+        panel.classList.toggle("urgent", urgent);
+        panel.setAttribute("aria-label", "Time left " + label);
+      }
+      const turnClock = document.querySelector(".turn-clock");
+      if (turnClock) turnClock.classList.toggle("urgent", urgent);
       const clockButton = document.getElementById("clock-readout");
       if (clockButton) {
         clockButton.setAttribute("aria-label", "Play clock " + label + (state.clock.restarted ? ". Restart used." : ". Restart the clock."));
@@ -1178,7 +1186,7 @@
         autosave();
       }
     } else if (act === "restart-clock" && state) {
-      const allowance = state.settings.clockSeconds || 60;
+      const allowance = state.settings.clockSeconds || 120;
       const chosen = ui.clockChoice && ui.clockChoice <= allowance ? ui.clockChoice : allowance;
       const restarted = rules.restartClock(state, chosen);
       ui.notice = restarted.ok ? "" : restarted.reason;

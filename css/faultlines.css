@@ -76,6 +76,40 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .shell .brand p { font-size: 12px; white-space: nowrap; }
 .shell .mark { width: 28px; height: 28px; }
 .top-actions.utility { margin-left: auto; gap: 4px; align-items: center; }
+.clock-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 88px;
+  margin: 0 4px;
+  padding: 2px 12px 4px;
+  border: 2px solid var(--brass);
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.35);
+  line-height: 1;
+}
+.clock-panel .clock-kicker {
+  font-family: var(--sans);
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--brass);
+}
+.clock-panel .clock-digits {
+  font-variant-numeric: tabular-nums;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #f4ecdc;
+}
+.clock-panel.idle { opacity: 0.55; }
+.clock-panel.urgent {
+  border-color: var(--danger);
+  background: rgba(224, 122, 98, 0.22);
+}
+.clock-panel.urgent .clock-kicker,
+.clock-panel.urgent .clock-digits { color: var(--danger); }
 .top-actions.utility .btn,
 .top-actions.utility .btn-quiet {
   min-height: 30px;
@@ -141,6 +175,20 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .turn-phase { font-weight: 650; }
 .turn-when, .turn-purse { color: #e6dcc8; }
 .turn-clock .clock-control { margin: 0; }
+.turn-status > .turn-clock {
+  border: 2px solid var(--brass);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.28);
+  padding: 2px 8px;
+  margin: 1px 0 1px 8px;
+}
+.turn-clock.urgent {
+  border-color: var(--danger);
+  background: rgba(224, 122, 98, 0.2);
+  color: var(--danger);
+}
+.turn-clock.urgent strong,
+.turn-clock.urgent .clock-control { color: var(--danger); }
 .turn-label {
   font-family: var(--sans);
   font-size: 12px;
@@ -772,7 +820,10 @@ body[data-presentation="anime"] .pill { background: #fffaf2; }
 @media (max-width: 420px) {
   .topbar { flex-wrap: wrap; gap: 6px; padding: 6px 8px; }
   .shell > .topbar { padding: 4px 8px 0; }
-  .brand { min-width: 0; flex: 1 1 100%; }
+  .shell > .topbar .brand { flex: 1 1 auto; }
+  .brand { min-width: 0; flex: 1 1 auto; }
+  .clock-panel { min-width: 76px; padding: 1px 8px 3px; }
+  .clock-panel .clock-digits { font-size: 22px; }
   .shell .mark, .mark { width: 28px; height: 28px; }
   .top-actions { flex: 1 1 auto; }
   .turn-actions .btn, .turn-strategy .btn, .top-actions .btn, .top-actions .btn-quiet { padding: 6px 8px; font-size: 13px; }

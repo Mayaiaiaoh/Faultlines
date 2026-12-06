@@ -157,7 +157,7 @@
     if (!state.settings || !state.settings.clockEnabled || !state.clock) {
       return '<p class="clock-control">No clock</p>';
     }
-    const allowance = state.settings.clockSeconds || 60;
+    const allowance = state.settings.clockSeconds || (rules.CLOCK_DEFAULT || 120);
     const used = !!state.clock.restarted;
     const active = state.countries[state.activeCountryId];
     const human = active && active.control === "human" && !active.inactive;
@@ -1972,7 +1972,8 @@
       purseLine += " · income " + income + " · influence " + actor.influence;
       status += '<p class="turn-purse">' + purseLine + "</p>";
     }
-    status += '<div class="turn-clock">' + clockControl(state, ui) + "</div></div>";
+    const clockUrgent = state.settings && state.settings.clockEnabled && state.clock && active.control === "human" && state.clock.remaining <= (rules.CLOCK_URGENT || 30);
+    status += '<div class="turn-clock' + (clockUrgent ? " urgent" : "") + '">' + clockControl(state, ui) + "</div></div>";
     const thinking = ui && ui.aiPreview && ui.aiPreview.countryId === active.id
       ? '<p class="turn-note ai-think">' + esc(ui.aiPreview.text) + "</p>"
       : (!own && active.control === "ai" ? '<p class="turn-note ai-think">' + esc(active.name) + " is reading the board.</p>" : "");
@@ -2386,6 +2387,19 @@
     return '<div class="table-feed move-strip" aria-label="Latest moves"><p class="move-line">' + esc(line) + "</p></div>";
   }
 
+  function clockPanel(state) {
+    if (!state.settings || !state.settings.clockEnabled || !state.clock || state.mode !== "turn") return "";
+    const active = state.countries[state.activeCountryId];
+    const running = active && active.control === "human" && !active.inactive && state.timeoutCountryId !== active.id;
+    if (!running) {
+      return '<div class="clock-panel idle" aria-label="No play clock"><span class="clock-kicker">Time</span><strong class="clock-digits">—</strong></div>';
+    }
+    const label = clockLabel(state.clock.remaining);
+    const urgent = state.clock.remaining <= (rules.CLOCK_URGENT || 30) ? " urgent" : "";
+    return '<div class="clock-panel' + urgent + '" id="clock-panel" aria-label="Time left ' + esc(label) + '">' +
+      '<span class="clock-kicker">Time</span><strong class="clock-digits" data-clock-time>' + label + "</strong></div>";
+  }
+
   function game(state, ui) {
     const actorId = actingId(state, ui);
     const actor = actorId ? state.countries[actorId] : null;
@@ -2425,6 +2439,7 @@
     const takeover = "";
     const html = '<div class="shell">' +
       '<header class="topbar"><div class="brand">' + mark() + '<div class="brand-copy"><h1>FAULTLINES</h1><p>' + (anime ? "2D anime board" : "Strategy board") + "</p></div></div>" +
+      clockPanel(state) +
       '<div class="top-actions utility" role="group" aria-label="Game controls">' +
       '<button class="btn-quiet" data-act="presentation">' + (anime ? "Strategy board" : "2D anime") + "</button>" +
       '<button class="btn-quiet" data-act="new-game">New</button>' +

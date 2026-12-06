@@ -29,6 +29,8 @@
     { seconds: 604800, label: "1 week" }
   ];
   const CLOCK_SECONDS = CLOCK_CHOICES.map(function (choice) { return choice.seconds; });
+  const CLOCK_URGENT = 30;
+  const CLOCK_DEFAULT = 120;
 
   function clone(value) {
     return JSON.parse(JSON.stringify(value));
@@ -487,12 +489,13 @@
   }
 
   function clockWarnAt(seconds) {
-    if (seconds <= 120) return 10;
+    if (seconds <= 45) return 10;
+    if (seconds <= 300) return CLOCK_URGENT;
     return Math.min(3600, Math.max(60, Math.floor(seconds / 10)));
   }
 
   function armClock(state, inactive) {
-    const seconds = state.settings.clockSeconds || 60;
+    const seconds = state.settings.clockSeconds || CLOCK_DEFAULT;
     if (inactive || !state.settings.clockEnabled) {
       return { remaining: seconds, warned: false, warnAt: clockWarnAt(seconds), deadline: null, vetoes: [], restarted: false, allowance: seconds };
     }
@@ -515,7 +518,7 @@
     if (!active || active.control !== "human" || active.inactive) {
       return { ok: false, reason: "Only the player on the clock can restart it." };
     }
-    const allowance = state.settings.clockSeconds || 60;
+    const allowance = state.settings.clockSeconds || CLOCK_DEFAULT;
     if (state.clock && state.clock.restarted) {
       return { ok: false, reason: "The clock can be restarted once this turn." };
     }
@@ -1012,7 +1015,7 @@
         aiEnabled: setup.aiEnabled !== false,
         risk: clamp(setup.risk == null ? 40 : setup.risk, 0, 100),
         clockEnabled: !!setup.clockEnabled,
-        clockSeconds: CLOCK_SECONDS.indexOf(setup.clockSeconds) === -1 ? 60 : setup.clockSeconds,
+        clockSeconds: CLOCK_SECONDS.indexOf(setup.clockSeconds) === -1 ? CLOCK_DEFAULT : setup.clockSeconds,
         clockRule: setup.clockRule === "pass" || setup.clockRule === "queue" || setup.clockRule === "ai" ? setup.clockRule : "ai",
         allowSpectators: setup.allowSpectators !== false,
         allowStrategists: setup.allowStrategists !== false
@@ -1024,7 +1027,7 @@
         strategistProfile: null,
         originalPlayerCountryId: null
       },
-      clock: { remaining: 60, warned: false },
+      clock: { remaining: CLOCK_DEFAULT, warned: false },
       timeline: { playing: false, speed: 1, cursor: 0, incomeYear: null },
       chronicle: [],
       legacyNote: setup.legacyNote || "",
@@ -3362,7 +3365,7 @@
     });
     if (!data.timeline) data.timeline = { playing: false, speed: 1, cursor: 0, incomeYear: data.year };
     data.timeline.playing = false;
-    if (!data.clock) data.clock = { remaining: data.settings && data.settings.clockSeconds ? data.settings.clockSeconds : 60, warned: false };
+    if (!data.clock) data.clock = { remaining: data.settings && data.settings.clockSeconds ? data.settings.clockSeconds : CLOCK_DEFAULT, warned: false };
     if (data.clock.restarted !== true) data.clock.restarted = false;
     if (!data.lanes) {
       const savedEra = eras.ERAS[data.eraId];
@@ -3415,6 +3418,8 @@
     PROFILES: PROFILES,
     CLOCK_SECONDS: CLOCK_SECONDS,
     CLOCK_CHOICES: CLOCK_CHOICES,
+    CLOCK_URGENT: CLOCK_URGENT,
+    CLOCK_DEFAULT: CLOCK_DEFAULT,
     startCampaign: startCampaign,
     startNextEra: startNextEra,
     applyAction: applyAction,

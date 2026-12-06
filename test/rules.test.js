@@ -180,7 +180,7 @@ const week = playerState({ clockEnabled: true, clockSeconds: 604800 });
 assert(week.settings.clockSeconds === 604800, "a human turn can last a week");
 assert(week.clock.deadline > Date.now(), "the week is a deadline, not a reset on each paint");
 const odd = playerState({ clockEnabled: true, clockSeconds: 45 });
-assert(odd.settings.clockSeconds === 60, "an unlisted duration falls back to one minute");
+assert(odd.settings.clockSeconds === 120, "an unlisted duration falls back to two minutes");
 
 const vetoTable = rules.startCampaign({
   eraId: "1914",
@@ -273,13 +273,13 @@ assert(passed.state.seats.playerCountryId === "germany", "Austria-Hungary's seat
 
 const sim = rules.startCampaign({ eraId: "1914", mode: "timeline", role: "spectator", aiEnabled: true, risk: 50 });
 assert(sim.timeline.speed === 1, "timeline speed starts at 1");
-assert(sim.settings.clockSeconds === 60, "clock seconds are not the timeline speed");
+assert(sim.settings.clockSeconds === 120, "clock seconds are not the timeline speed");
 const incomeYear = sim.timeline.incomeYear;
 rules.advanceTimeline(sim, rules.makeSeededRng(9), function (state, id) {
   return ai.chooseAction(state, id, ai.consult(state, id, rules.makeSeededRng(9)));
 });
 assert(sim.timeline.incomeYear === incomeYear, "spring income is not paid twice");
-assert(sim.clock.remaining === 60, "a timeline tick does not spend the play clock");
+assert(sim.clock.remaining === 120, "a timeline tick does not spend the play clock");
 
 const advisor = rules.startCampaign({
   eraId: "1914", mode: "turn", role: "strategist", strategistCountryId: "germany", strategistProfile: "diplomatic", aiEnabled: true
@@ -958,6 +958,11 @@ const secondRestart = rules.restartClock(clockSeat, 60);
 assert(!secondRestart.ok && clockSeat.clock.remaining === 30, "the clock restarts only once per turn");
 const clockPage = render.game(clockSeat, Object.assign({}, sheetUi, { selectedId: "germany" }));
 assert(clockPage.indexOf("Restart clock") !== -1 && clockPage.indexOf("Restart used") !== -1, "the clock is a labelled control");
+assert(clockPage.indexOf('id="clock-panel"') !== -1 && clockPage.indexOf("clock-panel urgent") !== -1, "the last 30 seconds turn the clock panel red");
+clockSeat.clock.remaining = 90;
+const calmClock = render.game(clockSeat, Object.assign({}, sheetUi, { selectedId: "germany" }));
+assert(calmClock.indexOf('id="clock-panel"') !== -1 && calmClock.indexOf("clock-panel urgent") === -1, "time above 30 seconds stays in the normal panel");
+clockSeat.clock.remaining = 30;
 assert(clockPage.indexOf("You have the seat again") === -1, "the takeover paragraph is not on the board");
 assert(clockPage.indexOf("Coastlines and country borders") === -1, "the map credit is not painted over the board");
 clockSeat.clock.remaining = 0;
@@ -1097,7 +1102,7 @@ Object.keys(seats.AIRFIELDS).forEach(function (id) {
 });
 
 const defaultClock = rules.startCampaign({ eraId: "1914", mode: "turn", role: "spectator", aiEnabled: false, clockEnabled: true });
-assert(defaultClock.settings.clockSeconds === 60, "a new human turn allows 60 seconds");
+assert(defaultClock.settings.clockSeconds === 120 && defaultClock.clock.remaining === 120, "a new human turn allows 2 minutes");
 const keptClock = JSON.parse(JSON.stringify(playerState({ clockEnabled: true, clockSeconds: 300 })));
 keptClock.clock = { remaining: 120, warned: false, restarted: true, allowance: 300 };
 const loadedClock = rules.loadFromString(JSON.stringify(keptClock));
