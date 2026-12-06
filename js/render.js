@@ -582,14 +582,14 @@
     return steps;
   }
 
-  function routeLine(steps, kind, staged, title, state) {
+  function routeLine(steps, kind, staged, title, state, extra) {
     const pts = steps.map(function (id) {
       const at = landPoint(id, state);
       return at ? at.x + "," + at.y : "";
     }).filter(Boolean);
     if (pts.length < 2) return "";
     const marker = kind === "attack" ? "arrow-attack" : "arrow-move";
-    return '<polyline class="order-route ' + kind + (staged ? " staged" : " legal") + '" points="' + pts.join(" ") + '" marker-end="url(#' + marker + ')"><title>' + esc(title) + "</title></polyline>";
+    return '<polyline class="order-route ' + kind + (staged ? " staged" : " legal") + (extra ? " " + extra : "") + '" points="' + pts.join(" ") + '" marker-end="url(#' + marker + ')"><title>' + esc(title) + "</title></polyline>";
   }
 
   function routeTag(steps, text, state) {
@@ -649,6 +649,27 @@
         parts.push(routeLine(steps, option.kind, false, word + " toward " + option.name, state));
       });
     }
+    if (state.engagement && state.engagement.fromId && state.engagement.toId) {
+      const fight = state.engagement;
+      const steps = [fight.fromId, fight.toId];
+      parts.push(routeLine(steps, "attack", true, "Attack in progress", state, "battle"));
+      parts.push(routeTag(steps, "Attack", state));
+    }
+    if (ui && ui.aiPreview && ui.aiPreview.action && (ui.aiPreview.action.type === "move" || ui.aiPreview.action.type === "attack")) {
+      const action = ui.aiPreview.action;
+      const steps = [action.fromId, action.toId];
+      const kind = action.type === "attack" ? "attack" : "move";
+      parts.push(routeLine(steps, kind, true, ui.aiPreview.text || "Choosing", state, "intent"));
+      parts.push(routeTag(steps, action.type === "attack" ? "Choosing attack" : "Choosing move", state));
+    }
+    (ui && ui.traffic || []).forEach(function (action) {
+      if (!action || !action.fromId || !action.toId) return;
+      if (stagedKey[action.fromId + ">" + action.toId]) return;
+      const steps = [action.fromId, action.toId];
+      const kind = action.type === "attack" ? "attack" : "move";
+      const who = state.countries[action.countryId];
+      parts.push(routeLine(steps, kind, true, (who ? who.name + " " : "") + (kind === "attack" ? "attacked" : "moved"), state, "recent"));
+    });
     if (ui && ui.destId && ui.selectedId && rules.planExpedition && !stagedKey[ui.selectedId + ">" + ui.destId]) {
       const plan = rules.planExpedition(state, ui.selectedId, ui.destId, ui.pick);
       if (plan && plan.steps && plan.steps.length > 1) {
@@ -1816,6 +1837,75 @@
     return "Collect income and pass the seat.";
   }
 
+  function formationStrip(state, ui, country) {
+    if (!country || country.eliminated) return "";
+    const viewer = rules.viewerFor ? rules.viewerFor(state, ui) : null;
+    const full = viewer === country.id;
+    const report = full ? null : visibilityReport(state, country.id, ui);
+    const cards = holdingsOf(state, country.id).filter(function (territory) {
+      return unitsCount(territory.units) > 0;
+    }).map(function (territory) {
+      let detail;
+      if (full) detail = stackLabel(territory.units);
+      else {
+        const known = report && report.territories.filter(function (item) { return item.territoryId === territory.id; })[0];
+        if (!known || known.status === "unknown") detail = "Strength hidden";
+        else if (known.units) detail = stackLabel(known.units);
+        else detail = statusWord(known.status) + " " + known.forces;
+      }
+      const tag = placeKind(state, country, territory.id) || "Theatre";
+      return '<button type="button" class="formation" data-act="locate" data-id="' + territory.id + '"><b>' + esc(territory.name) + "</b><i>" + esc(tag) + "</i><span>" + esc(detail) + "</span></button>";
+    }).join("");
+    if (!cards) return "";
+    return '<div class="formations" aria-label="Formations">' + cards + "</div>";
+  }
+
+  function pieceTokens(bag) {
+    return Object.keys(bag || {}).filter(function (id) { return (bag[id] | 0) > 0; }).map(function (id) {
+      const spec = specById(id);
+      return '<span class="attack-token"><span class="token-piece ' + (spec ? spec.domain : "land") + '"><span class="token-count">' + (bag[id] | 0) + '</span></span><span class="token-name">' + esc(spec ? shortUnit(spec) : id) + "</span></span>";
+    }).join("");
+  }
+
+  function attackPanel(state) {
+    const engagement = state.engagement;
+    if (!engagement) return '<section class="attack-panel" aria-label="Attack"><h2>Attack</h2><p class="hud-idle">No battle waiting.</p></section>';
+    const attacker = state.countries[engagement.countryId];
+    const defender = state.countries[engagement.defenderId];
+    const from = state.territories[engagement.fromId];
+    const to = state.territories[engagement.toId];
+    return '<section class="attack-panel" aria-label="Attack"><h2>Attack</h2>' +
+      "<p><strong>" + esc(attacker ? attacker.name : "Attacker") + "</strong> from " + esc(from ? from.name : "the approach") + "</p>" +
+      '<div class="attack-pieces">' + pieceTokens(engagement.attackers) + "</div>" +
+      "<p><strong>" + esc(defender ? defender.name : "Defender") + "</strong> in " + esc(to ? to.name : "the theatre") + "</p>" +
+      '<div class="attack-pieces">' + pieceTokens(engagement.defenders) + "</div></section>";
+  }
+
+  function seatStrip(state) {
+    const cards = (state.order || []).filter(function (id) {
+      const country = state.countries[id];
+      return country && !country.eliminated;
+    }).map(function (id) {
+      const country = state.countries[id];
+      const on = id === state.activeCountryId ? " on" : "";
+      return '<button type="button" class="seat-card' + on + '" data-act="inspect" data-country="' + id + '"><b>' + esc(country.name) + "</b><i>" + esc(controlWord(country)) + "</i></button>";
+    }).join("");
+    return '<div class="seat-row" aria-label="Players">' + cards + "</div>";
+  }
+
+  function fieldChat(state, ui) {
+    const lines = (state.log || []).slice(-8).map(function (entry) {
+      return '<p class="log-line ' + esc(entry.kind || "system") + '">' + esc(entry.text) + "</p>";
+    }).join("");
+    const notes = ((ui && ui.localNotes) || []).slice(-4).map(function (text) {
+      return '<p class="log-line note">' + esc(text) + "</p>";
+    }).join("");
+    return '<section class="field-chat" id="field-manual" aria-label="Field manual"><h2>Field manual</h2><div class="field-log">' +
+      (lines || "<p>No orders yet.</p>") + notes + "</div>" +
+      '<div class="field-compose"><input id="local-note" type="text" maxlength="240" aria-label="Local note" placeholder="Note">' +
+      '<button type="button" class="btn" data-act="local-note">Send</button></div></section>';
+  }
+
   function rosterCards(state, actor, ui) {
     if (!actor) return "";
     const counts = {};
@@ -1883,7 +1973,11 @@
       status += '<p class="turn-purse">' + purseLine + "</p>";
     }
     status += '<div class="turn-clock">' + clockControl(state, ui) + "</div></div>";
+    const thinking = ui && ui.aiPreview && ui.aiPreview.countryId === active.id
+      ? '<p class="turn-note ai-think">' + esc(ui.aiPreview.text) + "</p>"
+      : (!own && active.control === "ai" ? '<p class="turn-note ai-think">' + esc(active.name) + " is reading the board.</p>" : "");
     const roster = rosterCards(state, active, ui);
+    const formations = formationStrip(state, ui, active);
     const ordering = phaseNow === "combatMove" || phaseNow === "noncombat" || (phaseNow === "combat" && !state.engagement);
     let units = "";
     let reason = "";
@@ -1979,7 +2073,7 @@
     if (own && actor && phaseNow === "mobilize") tools += placeBoard(state, ui, actor, selected);
     else if (own && actor && phaseNow !== "purchase" && state.purchased && state.purchased[actor.id] && Object.keys(state.purchased[actor.id]).some(function (id) { return state.purchased[actor.id][id] > 0; })) tools += placeBoard(state, ui, actor, selected);
     const dice = own && state.engagement ? '<div class="board-dice">' + battleBody(state, ui) + "</div>" : "";
-    return '<section class="turn-bar" aria-label="Player board">' + status + roster + tools + units +
+    return '<section class="turn-bar" aria-label="Player board">' + status + thinking + roster + formations + tools + units +
       '<div class="turn-main">' + actions + strategy + "</div>" +
       dice + decisionCard(state, actor) + queue + "</section>";
   }
@@ -2289,9 +2383,7 @@
     const note = ((ui && ui.localNotes) || []).slice(-1)[0];
     const move = last && last.text ? last.text : "No orders yet.";
     const line = note ? move + " · " + note : move;
-    return '<div class="table-feed move-strip" aria-label="Latest moves"><p class="move-line">' + esc(line) + "</p>" +
-      '<input id="local-note" type="text" maxlength="240" aria-label="Local note" placeholder="Note">' +
-      '<button type="button" class="btn" data-act="local-note">Send</button></div>';
+    return '<div class="table-feed move-strip" aria-label="Latest moves"><p class="move-line">' + esc(line) + "</p></div>";
   }
 
   function game(state, ui) {
@@ -2352,10 +2444,13 @@
       '<span id="zoom-readout">100%</span></div></div>' +
       "</div><aside class=\"side\" id=\"side\">" +
       winner + hotseat +
+      attackPanel(state) +
+      fieldChat(state, ui) +
+      seatStrip(state) +
+      '<section class="side-forces" aria-label="Your forces"><h2>Your forces</h2>' + (formationStrip(state, ui, state.countries[seatCountryId(state)]) || "<p>No forces on the board.</p>") + "</section>" +
       (state.mode === "timeline" ? modeCard(state) : "") +
       ordersCard(state, ui, actor) +
       tradeCard(state, ui) +
-      dispatchPanel(state) +
       "<details class=\"more-table\"><summary>Position, countries, and diplomacy</summary>" +
       turnOverviews(state, ui) +
       diplomacyCard(state, ui, actor) +
@@ -2553,7 +2648,7 @@
     overlay.style.top = top + "px";
   }
 
-  const api = { setup: setup, game: game, actingId: actingId, mapSvg: mapSvg, paintMap: paintMap, syncMapZoom: syncMapZoom, orderDraft: orderDraft, advise: advise, placeBattle: placeBattle, routeMarkup: routeMarkup };
+  const api = { setup: setup, game: game, actingId: actingId, mapSvg: mapSvg, paintMap: paintMap, syncMapZoom: syncMapZoom, orderDraft: orderDraft, orderLabel: orderLabel, advise: advise, placeBattle: placeBattle, routeMarkup: routeMarkup };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   g.FLRender = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

@@ -271,6 +271,9 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .order-route.move { stroke: #2f8f5b; stroke-width: 2.8; stroke-dasharray: 8 6; }
 .order-route.legal { stroke-opacity: 0.45; }
 .order-route.staged { stroke-width: 4.4; }
+.order-route.intent { stroke-width: 5; stroke-dasharray: 6 8; }
+.order-route.recent { stroke-opacity: 0.9; }
+.order-route.battle { stroke-width: 5.5; }
 .route-tag { pointer-events: none; }
 .route-tag text { font-size: 12px; font-family: var(--sans); font-weight: 700; fill: #1b140e; stroke: #f6f1e6; stroke-width: 3px; paint-order: stroke; }
 .sea-lane.disrupted { stroke: #e07a55; stroke-width: 2.8; stroke-dasharray: 2 9; }
@@ -830,6 +833,39 @@ body[data-presentation="anime"] .pill { background: #fffaf2; }
 .place-chip i { font-style: normal; font-size: 9px; letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.72; }
 .place-chip.on { background: #d7b56d; color: #1a1610; border-color: transparent; }
 .place-chip.on i { opacity: 0.8; }
+.formations { display: flex; gap: 4px; overflow-x: auto; min-width: 0; }
+.formation {
+  display: flex; flex-direction: column; align-items: flex-start; flex: 0 0 auto;
+  max-width: 180px; min-height: 36px; padding: 2px 7px; border-radius: 6px;
+  border: 1px solid var(--line); background: rgba(198, 173, 122, 0.08); color: #f4ecdc;
+  font-size: 11px; line-height: 1.2; text-align: left;
+}
+.formation b, .formation span { max-width: 166px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.formation i { font-style: normal; font-size: 9px; letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.72; }
+.ai-think { color: #f0d7a2; }
+.seat-row { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+.seat-card {
+  display: flex; flex-direction: column; align-items: flex-start; flex: 1 1 108px;
+  min-height: 32px; padding: 3px 7px; border-radius: 6px; border: 1px solid var(--line);
+  background: rgba(198, 173, 122, 0.08); color: #f4ecdc; font-size: 11px; line-height: 1.15; text-align: left;
+}
+.seat-card b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seat-card i { font-style: normal; font-size: 9px; letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.72; }
+.seat-card.on { background: #d7b56d; color: #1a1610; border-color: transparent; }
+.attack-panel, .side-forces, .field-chat {
+  border: 1px solid var(--line); border-radius: 10px; padding: 8px; margin-bottom: 8px; background: var(--card);
+}
+.attack-panel h2, .side-forces h2, .field-chat h2 {
+  margin: 0 0 6px; font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted);
+}
+.attack-pieces { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 6px; }
+.attack-token { display: flex; flex-direction: column; align-items: center; width: 36px; }
+.field-log { max-height: 112px; overflow: auto; }
+.field-log p { margin: 0 0 4px; font-size: 12px; }
+.field-compose { display: flex; gap: 6px; margin-top: 6px; }
+.field-compose input { flex: 1; min-width: 0; min-height: 28px; }
+.side-forces .formations { flex-direction: column; overflow: auto; max-height: 180px; }
+.side-forces .formation { max-width: none; flex: 0 0 auto; }
 .board-dice { margin-top: 4px; }
 .map-status, .map-legend, .map-menu {
   position: absolute;

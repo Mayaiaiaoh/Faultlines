@@ -830,6 +830,13 @@ assert(buyPage.indexOf("Land") !== -1 && buyPage.indexOf("Air") !== -1 && buyPag
 assert(buyPage.indexOf("Artillery tables") !== -1, "1914 research is on the command HUD");
 assert(buyPage.indexOf('id="other-spend"') !== -1, "fortify, port, and base stay in the command HUD");
 assert(buyPage.indexOf("No battle waiting") !== -1, "an idle battle slot replaces the old report");
+assert(buyPage.indexOf("Field manual") !== -1 && buyPage.indexOf('class="formation"') !== -1, "the side chat and stationed formations are on the board");
+assert(buyPage.indexOf('aria-label="Players"') !== -1, "each country has a player card");
+const chosen = render.routeMarkup(buyState, {
+  aiPreview: { text: "Germany is choosing an attack.", action: { type: "attack", fromId: "germany", toId: "france", countryId: "germany", selection: { infantry: 1 } } },
+  traffic: [{ type: "move", fromId: "british-isles", toId: "france", countryId: "britain", selection: { infantry: 1 } }]
+});
+assert(chosen.indexOf("intent") !== -1 && chosen.indexOf("recent") !== -1, "a chosen attack and a finished move are drawn on the map");
 assert(buyPage.indexOf("Battle history") !== -1 && buyPage.indexOf("Ask the advisor") !== -1, "history and the advisor can be opened");
 ["purchase", "combatMove", "combat", "noncombat", "mobilize", "collect"].forEach(function (phase) {
   const sample = playerState({ playerCountryId: "germany" });

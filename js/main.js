@@ -733,6 +733,8 @@
     ui.amount = 1;
     ui.cameraHeld = false;
     ui.map = { x: 0, y: 0, k: 1 };
+    ui.aiPreview = null;
+    ui.traffic = [];
     ui.frameOnDraw = state.board && state.board.frame && state.board.frame.length ? state.board.frame.slice() : ui.selectedId;
     const actor = renderApi.actingId(state, ui);
     if (actor) {
@@ -790,6 +792,7 @@
       if (result.ok) {
         ui.hideSeq = 0;
         followed = action;
+        if (!opts.stage) noteTraffic(action);
       }
     }
     autosave();
@@ -831,6 +834,26 @@
     ui.notice = "";
   }
 
+  function noteTraffic(action) {
+    if (!action || (action.type !== "move" && action.type !== "attack") || !action.fromId || !action.toId) return;
+    ui.traffic = (ui.traffic || []).concat([{
+      type: action.type,
+      fromId: action.fromId,
+      toId: action.toId,
+      countryId: action.countryId,
+      selection: action.selection
+    }]).slice(-6);
+  }
+
+  function previewLine(action) {
+    if (!action) return "Passes.";
+    if (action.type === "endTurn") return action.blurb || "Ends the turn.";
+    if (action.type === "advancePhase") return "Advances the phase.";
+    if (action.blurb && action.type !== "move" && action.type !== "attack") return action.blurb;
+    if (renderApi.orderLabel) return renderApi.orderLabel(state, action);
+    return action.type;
+  }
+
   function pumpAi() {
     if (!state || state.mode !== "turn" || ui.screen !== "game") return;
     if (state.winner && !state.winner.continued) return;
@@ -845,42 +868,59 @@
     const token = session;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     aiHandle = setTimeout(function () {
-      pumping = false;
-      if (token !== session || !state) return;
+      if (token !== session || !state) { pumping = false; return; }
       const current = state.countries[state.activeCountryId];
-      if (!current || current.control !== "ai") return;
+      if (!current || current.control !== "ai") { pumping = false; ui.aiPreview = null; return; }
       const offer = rules.eventOffers(state)[0];
+      let action = null;
       if (offer && offer.actor === current.id) {
         const choice = rules.chooseEventChoice(state, current.id, offer);
         if (choice) {
-          const decided = rules.applyAction(state, {
+          action = {
             type: "eventChoice",
             countryId: current.id,
             eventId: offer.id,
-            choiceId: choice.id
-          }, rng, { fromAi: true });
-          if (!decided.ok) rules.pushLog(state, { kind: "ai", text: current.name + " cannot take that decision. " + decided.reason });
+            choiceId: choice.id,
+            blurb: current.name + " chooses " + choice.label + "."
+          };
         }
       }
-      const profile = ai.consult(state, current.id, rng);
-      const action = ai.chooseAction(state, current.id, profile);
-      let followed = null;
-      if (!action || action.type === "endTurn") {
-        if (action && action.blurb) rules.pushLog(state, { kind: "ai", text: action.blurb });
-        rules.advanceTurn(state);
-      } else {
-        const result = rules.applyAction(state, action, rng, { fromAi: true });
-        if (!result.ok) {
-          rules.pushLog(state, { kind: "ai", text: current.name + " stands down. " + result.reason });
-          rules.advanceTurn(state);
-        } else followed = action;
+      if (!action) {
+        const profile = ai.consult(state, current.id, rng);
+        action = ai.chooseAction(state, current.id, profile);
       }
-      ui.hideSeq = 0;
-      autosave();
+      ui.aiPreview = { countryId: current.id, action: action, text: current.name + " is choosing. " + previewLine(action) };
+      if (action && (action.type === "move" || action.type === "attack") && action.fromId && action.toId) {
+        ui.frameOnDraw = [action.fromId, action.toId];
+      }
       draw();
-      if (followed) followOrder(followed);
-      pumpAi();
-    }, reduced ? 0 : 380);
+      aiHandle = setTimeout(function () {
+        if (token !== session || !state) { pumping = false; ui.aiPreview = null; return; }
+        const still = state.countries[state.activeCountryId];
+        ui.aiPreview = null;
+        if (!still || still.control !== "ai" || still.id !== current.id) { pumping = false; draw(); return; }
+        let followed = null;
+        if (!action || action.type === "endTurn") {
+          if (action && action.blurb) rules.pushLog(state, { kind: "ai", text: action.blurb });
+          rules.advanceTurn(state);
+        } else {
+          const result = rules.applyAction(state, action, rng, { fromAi: true });
+          if (!result.ok) {
+            rules.pushLog(state, { kind: "ai", text: current.name + " stands down. " + result.reason });
+            rules.advanceTurn(state);
+          } else {
+            followed = action;
+            noteTraffic(action);
+          }
+        }
+        ui.hideSeq = 0;
+        autosave();
+        draw();
+        if (followed) followOrder(followed);
+        pumping = false;
+        pumpAi();
+      }, reduced ? 0 : 1100);
+    }, reduced ? 0 : 900);
   }
 
   function tickClock() {
@@ -1206,6 +1246,7 @@
       issue({ type: "autoResolve", countryId: state.engagement.countryId });
       return;
     } else if (act === "commit" && state) {
+      (state.orderQueue || []).forEach(noteTraffic);
       const committed = rules.commitQueue(state, rng);
       ui.notice = committed.notes && committed.notes[0] ? committed.notes[0] : "";
       ui.hideSeq = 0;
