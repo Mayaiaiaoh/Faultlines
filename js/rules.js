@@ -444,13 +444,168 @@
   }
 
   function productionOf(state, countryId) {
-    const base = ownedTerritories(state, countryId).reduce(function (sum, territory) {
-      if (!inSupply(state, territory.id)) return sum;
-      const cut = tradeHits(state, territory.id).length ? 1 : 0;
-      const block = portBlockaded(state, territory.id) ? 1 : 0;
-      return sum + Math.max(0, territory.production - cut - block);
+    return incomeLines(state, countryId).reduce(function (sum, line) {
+      return sum + line.contribution;
     }, 0);
-    return base + portIncome(state, countryId) + claimIndustry(state, countryId);
+  }
+
+  function incomeLines(state, countryId) {
+    const lines = [];
+    ownedTerritories(state, countryId).forEach(function (territory) {
+      const supplied = inSupply(state, territory.id);
+      const cut = supplied && tradeHits(state, territory.id).length ? 1 : 0;
+      const block = supplied && portBlockaded(state, territory.id) ? 1 : 0;
+      const contribution = supplied ? Math.max(0, territory.production - cut - block) : 0;
+      let note = supplied ? "Supplied. Guaranteed while the theatre stays held and in supply." : "Out of supply. It adds no income and its forces cannot attack.";
+      if (cut) note = "A shut sea lane withholds 1.";
+      if (block) note = (cut ? note + " " : "") + "A blockade withholds 1.";
+      lines.push({
+        id: territory.id,
+        name: territory.name,
+        kind: "territory",
+        raw: territory.production | 0,
+        contribution: contribution,
+        guaranteed: true,
+        note: note
+      });
+    });
+    if (state.ports) {
+      Object.keys(state.ports).forEach(function (id) {
+        if (!state.ports[id]) return;
+        const territory = state.territories[id];
+        if (!territory || territory.ownerId !== countryId) return;
+        const ok = inSupply(state, id);
+        lines.push({
+          id: id + ":port",
+          name: territory.name + " port",
+          kind: "port",
+          raw: 1,
+          contribution: ok ? 1 : 0,
+          guaranteed: false,
+          note: ok ? "Conditional. A built port adds 1 only while that theatre is in supply." : "The port is out of supply, so its bonus is not due."
+        });
+      });
+    }
+    if (state.sites) {
+      sites.list.forEach(function (site) {
+        const held = state.sites[site.id];
+        if (!held || held.ownerId !== countryId || site.resource === "strategic") return;
+        const ok = claimLinked(state, site);
+        lines.push({
+          id: site.id,
+          name: site.name,
+          kind: "claim",
+          raw: site.yield | 0,
+          contribution: ok ? site.yield | 0 : 0,
+          guaranteed: false,
+          note: ok ? "Conditional. The claim pays only while the gateway port is yours and in supply." : "The claim is not linked, so it pays nothing."
+        });
+      });
+    }
+    return lines;
+  }
+
+  const OBJECTIVE_BOOK = {
+    "1914": {
+      germany: ["arsenal", "lines", "front"],
+      austria: ["arsenal", "lines", "front"],
+      ottoman: ["arsenal", "lines", "lanes"],
+      britain: ["arsenal", "overseas", "lanes"],
+      france: ["arsenal", "lines", "front"],
+      russia: ["arsenal", "lines", "front"],
+      japan: ["arsenal", "overseas", "lanes"]
+    },
+    "1939": {
+      germany: ["foundry", "lines", "front"],
+      italy: ["arsenal", "lines", "lanes"],
+      japan: ["arsenal", "overseas", "lanes"],
+      britain: ["arsenal", "overseas", "lanes"],
+      france: ["arsenal", "lines", "front"],
+      soviet: ["arsenal", "lines", "front"]
+    }
+  };
+
+  const OBJECTIVE_COPY = {
+    arsenal: { name: "Home arsenal", payout: 1, detail: "Your capital theatre is still yours and in supply." },
+    foundry: { name: "War foundry", payout: 2, detail: "Your capital theatre is still yours and in supply. The extra point is the foundry bonus, not territory production." },
+    lines: { name: "Intact lines", payout: 1, detail: "Every theatre you hold is in supply. One cut theatre loses this bonus before income." },
+    front: { name: "Active front", payout: 1, detail: "A supplied theatre you hold borders a hostile country." },
+    overseas: { name: "Overseas station", payout: 1, detail: "You hold a supplied theatre that is not your capital." },
+    lanes: { name: "Open approaches", payout: 1, detail: "No shut sea lane touches a theatre you hold." }
+  };
+
+  function objectiveIdsFor(state, countryId) {
+    const eraBook = OBJECTIVE_BOOK[state.eraId] || {};
+    if (eraOf(state) && eraOf(state).battleDays) return [];
+    return eraBook[countryId] || ["arsenal", "lines"];
+  }
+
+  function objectiveStatus(state, countryId, id) {
+    const country = state.countries[countryId];
+    const owned = ownedTerritories(state, countryId);
+    if (!country) return { met: false, progress: "No country" };
+    if (id === "arsenal" || id === "foundry") {
+      const capital = state.territories[country.capital];
+      const met = !!(capital && capital.ownerId === countryId && inSupply(state, country.capital));
+      return { met: met, progress: met ? "Capital in supply" : "Capital lost or cut" };
+    }
+    if (id === "lines") {
+      const cut = owned.filter(function (territory) { return !inSupply(state, territory.id); });
+      return { met: owned.length > 0 && !cut.length, progress: cut.length ? cut.length + " cut" : owned.length + " in supply" };
+    }
+    if (id === "front") {
+      const edges = owned.filter(function (territory) {
+        if (!inSupply(state, territory.id)) return false;
+        return neighboursOf(territory.id, state).some(function (nextId) {
+          const next = state.territories[nextId];
+          return next && hostile(state, countryId, next.ownerId);
+        });
+      });
+      return { met: edges.length > 0, progress: edges.length ? edges.map(function (territory) { return territory.name; }).join(", ") : "No supplied hostile border" };
+    }
+    if (id === "overseas") {
+      const away = owned.filter(function (territory) { return territory.id !== country.capital && inSupply(state, territory.id); });
+      return { met: away.length > 0, progress: away.length ? away.length + " overseas" : "No supplied theatre beyond the capital" };
+    }
+    if (id === "lanes") {
+      const shut = owned.filter(function (territory) { return tradeHits(state, territory.id).length; });
+      return { met: !shut.length, progress: shut.length ? shut.map(function (territory) { return territory.name; }).join(", ") : "No shut lane on your theatres" };
+    }
+    return { met: false, progress: "Not in this scenario" };
+  }
+
+  function nationalObjectives(state, countryId) {
+    return objectiveIdsFor(state, countryId).map(function (id) {
+      const copy = OBJECTIVE_COPY[id];
+      const status = objectiveStatus(state, countryId, id);
+      return {
+        id: id,
+        name: copy.name,
+        detail: copy.detail,
+        payout: copy.payout,
+        met: status.met,
+        progress: status.progress
+      };
+    });
+  }
+
+  function objectivePayout(state, countryId) {
+    return nationalObjectives(state, countryId).reduce(function (sum, item) {
+      return sum + (item.met ? item.payout : 0);
+    }, 0);
+  }
+
+  function noteLedger(state, countryId, entry) {
+    state.ledger = state.ledger || [];
+    state.ledger.push({
+      countryId: countryId,
+      year: state.year,
+      round: state.round,
+      kind: entry.kind,
+      delta: entry.delta | 0,
+      text: entry.text
+    });
+    if (state.ledger.length > 80) state.ledger.splice(0, state.ledger.length - 80);
   }
 
   function totalForces(state, countryId) {
@@ -592,12 +747,20 @@
       if (portBlockaded(state, territory.id)) blockaded.push(territory.name);
     });
     const works = researchOwned(state, id, "works") ? 1 : 0;
-    country.industry = Math.min(12, country.industry + income + works);
+    const objectives = nationalObjectives(state, id).filter(function (item) { return item.met; });
+    const bonus = objectives.reduce(function (sum, item) { return sum + item.payout; }, 0);
+    const before = country.industry;
+    const incoming = income + works + bonus;
+    const received = Math.min(incoming, Math.max(0, 12 - before));
+    const lost = incoming - received;
+    country.industry = before + received;
+    const gained = received;
     country.influence = Math.min(6, country.influence + 1 + claims);
-    pushLog(state, {
-      kind: "system",
-      text: country.name + " " + (verb || "collects") + " " + income + " industry from supplied territories" + (works ? ". " + researchName(state, "works") + " adds 1" : "") + (claims ? ". Strategic holdings add " + claims + " influence" : "") + (trade.length ? ". Shut lanes cut trade: " + trade.join("; ") : "") + (blockaded.length ? ". Blockade cuts a port: " + blockaded.join(", ") : "") + ". Influence is " + country.influence + "."
-    });
+    const objectiveText = bonus ? ". Objectives add " + bonus + " (" + objectives.map(function (item) { return item.name + " +" + item.payout; }).join(", ") + ")" : ". No objective bonus";
+    const capText = lost > 0 ? ". Incoming " + incoming + ", received " + received + ", lost " + lost + " to the treasury cap of 12" : "";
+    const text = country.name + " " + (verb || "collects") + " " + income + " industry from supplied territories" + (works ? ". " + researchName(state, "works") + " adds 1" : "") + objectiveText + capText + (claims ? ". Strategic holdings add " + claims + " influence" : "") + (trade.length ? ". Shut lanes cut trade: " + trade.join("; ") : "") + (blockaded.length ? ". Blockade cuts a port: " + blockaded.join(", ") : "") + ". Influence is " + country.influence + ".";
+    pushLog(state, { kind: "system", text: text });
+    noteLedger(state, id, { kind: "income", delta: gained, text: text });
   }
 
   function grantOpening(state) {
@@ -847,9 +1010,17 @@
       if (!country || country.eliminated || country.control === "dormant") return;
       const income = productionOf(state, id);
       const claims = claimInfluence(state, id);
-      country.industry = Math.min(12, country.industry + income);
+      const bonus = objectivePayout(state, id);
+      const before = country.industry;
+      const incoming = income + bonus;
+      const received = Math.min(incoming, Math.max(0, 12 - before));
+      const lost = incoming - received;
+      country.industry = before + received;
       country.influence = Math.min(6, country.influence + 1 + claims);
-      bits.push(country.name + " +" + income + (claims ? " influence +" + claims : ""));
+      const gained = received;
+      const capText = lost > 0 ? ". Incoming " + incoming + ", received " + received + ", lost " + lost + " to the treasury cap of 12" : "";
+      noteLedger(state, id, { kind: "income", delta: gained, text: country.name + " spring income " + income + (bonus ? ", objectives +" + bonus : "") + capText });
+      bits.push(country.name + " +" + gained + (lost ? " lost " + lost + " to the cap" : "") + (bonus ? " objectives +" + bonus : "") + (claims ? " influence +" + claims : ""));
     });
     pushLog(state, {
       kind: "system",
@@ -1037,7 +1208,8 @@
       eventSeq: 0,
       history: { flags: {}, departures: [] },
       battleDay: era.battleDays ? 1 : null,
-      pendingEvents: []
+      pendingEvents: [],
+      ledger: []
     };
 
     era.countries.forEach(function (spec) {
@@ -1828,6 +2000,15 @@
       engagement.attackers = picked.units;
       engagement.attackerLoss = units.addTo(engagement.attackerLoss, picked.lost);
     }
+    if (units.countOf(picked.lost)) {
+      const who = state.countries[sideOwner(engagement, side)];
+      const where = state.territories[engagement.toId];
+      noteLedger(state, who ? who.id : "", {
+        kind: "loss",
+        delta: 0,
+        text: stackText(picked.lost) + " lost in " + (where ? where.name : "the battle")
+      });
+    }
     syncDefenders(state, engagement);
   }
 
@@ -2258,6 +2439,7 @@
     const territory = state.territories[action.territoryId];
     const actor = state.countries[action.countryId];
     actor.industry -= sites.PORT_COST;
+    noteLedger(state, actor.id, { kind: "spend", delta: -sites.PORT_COST, text: "Port on " + territory.name });
     state.ports[territory.id] = true;
     const opened = sites.forGateway(territory.id).map(function (site) { return site.name; });
     pushLog(state, {
@@ -2270,6 +2452,7 @@
     const territory = state.territories[action.territoryId];
     const actor = state.countries[action.countryId];
     actor.industry -= sites.BASE_COST;
+    noteLedger(state, actor.id, { kind: "spend", delta: -sites.BASE_COST, text: "Base on " + territory.name });
     state.bases[territory.id] = true;
     pushLog(state, {
       kind: opts.fromAi ? "ai" : "player",
@@ -2404,6 +2587,7 @@
       const placed = {};
       placed[spec.id] = amount;
       state.countries[action.countryId].industry -= spec.cost * amount;
+      noteLedger(state, action.countryId, { kind: "spend", delta: -(spec.cost * amount), text: "Buy " + amount + " " + spec.name });
       if (state.mode === "turn" && phaseOf(state) === "purchase") {
         state.purchased[action.countryId] = units.addTo(state.purchased[action.countryId] || {}, placed);
         pushLog(state, { kind: opts.fromAi ? "ai" : "player", text: state.countries[action.countryId].name + " buys " + amount + " " + spec.name + " for placement this turn." + (action.blurb ? " " + action.blurb : "") });
@@ -2419,10 +2603,12 @@
       state.research[action.countryId] = state.research[action.countryId] || {};
       state.research[action.countryId][track.id] = true;
       state.countries[action.countryId].industry -= track.cost;
+      noteLedger(state, action.countryId, { kind: "spend", delta: -track.cost, text: "Research " + track.name });
       pushLog(state, { kind: opts.fromAi ? "ai" : "player", text: state.countries[action.countryId].name + " researches " + track.name + " for " + track.cost + " industry. " + track.effect });
     } else if (action.type === "fortify") {
       const territory = state.territories[action.territoryId];
       state.countries[action.countryId].industry -= 3;
+      noteLedger(state, action.countryId, { kind: "spend", delta: -3, text: "Fortify " + territory.name });
       territory.defence += 1;
       pushLog(state, { kind: opts.fromAi ? "ai" : "player", text: state.countries[action.countryId].name + " fortifies " + territory.name + " to defence " + territory.defence + "." + (action.blurb ? " " + action.blurb : "") });
     } else if (action.type === "move") {
@@ -3372,6 +3558,7 @@
       if (savedEra && savedEra.disruptions && savedEra.disruptions.length) data.lanes = buildLanes(savedEra);
     }
     if (!data.chronicle) data.chronicle = [];
+    if (!data.ledger) data.ledger = [];
     if (!data.consultMemory) data.consultMemory = {};
     const namedIds = data.board && data.board.ids ? data.board.ids : map.ids;
     const named = data.board && data.board.names ? data.board.names : map.names;
@@ -3444,6 +3631,9 @@
     relation: relation,
     borders: borders,
     productionOf: productionOf,
+    incomeLines: incomeLines,
+    nationalObjectives: nationalObjectives,
+    objectivePayout: objectivePayout,
     totalForces: totalForces,
     canActAs: canActAs,
     leaveSeat: leaveSeat,

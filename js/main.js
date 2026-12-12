@@ -208,16 +208,19 @@
     const svg = mapSvgEl();
     if (!svg) return;
     svg.querySelectorAll(".territory").forEach(function (node) {
-      node.classList.remove("drag-move", "drag-attack");
+      node.classList.remove("drag-move", "drag-attack", "drag-place");
     });
     const route = svg.querySelector("#drag-route");
     if (route) route.remove();
   }
 
   function territoryIdAt(clientX, clientY) {
-    const target = document.elementFromPoint(clientX, clientY);
-    const direct = target && target.closest && target.closest(".territory");
-    if (direct) return direct.getAttribute("data-id");
+    const stack = document.elementsFromPoint ? document.elementsFromPoint(clientX, clientY) : [];
+    const target = stack[0] || document.elementFromPoint(clientX, clientY);
+    for (let i = 0; i < stack.length; i += 1) {
+      const direct = stack[i] && stack[i].closest && stack[i].closest(".territory");
+      if (direct) return direct.getAttribute("data-id");
+    }
     const copy = target && target.closest && target.closest("use.world-copy, #world-map");
     if (!copy) return null;
     const svg = mapSvgEl();
@@ -248,27 +251,53 @@
     return svg ? svg.querySelector('.territory[data-id="' + id + '"]') : null;
   }
 
+  function stagedHold(fromId, unitId) {
+    let n = 0;
+    if (!state) return n;
+    (state.orderQueue || []).forEach(function (action) {
+      if (!action || action.fromId !== fromId || !action.selection) return;
+      if (action.type !== "move" && action.type !== "attack") return;
+      n += action.selection[unitId] | 0;
+    });
+    return n;
+  }
+
+  function freeUnits(fromId, unitId) {
+    const territory = state && state.territories[fromId];
+    if (!territory) return 0;
+    const moved = state.moved && state.moved[fromId] ? (state.moved[fromId][unitId] | 0) : 0;
+    return Math.max(0, (territory.units[unitId] | 0) - moved - stagedHold(fromId, unitId));
+  }
+
   function legalDrops(drag, actorId) {
     const found = {};
     if (!state || !drag || !actorId) return found;
+    const amount = Math.max(1, drag.amount | 0);
+    const ids = state.board && state.board.ids ? state.board.ids : window.FLMap.ids;
     if (drag.place) {
-      window.FLMap.ids.forEach(function (id) {
+      if (rules.phaseOf(state) !== "mobilize") return found;
+      ids.forEach(function (id) {
         const check = rules.legalAction(state, {
           type: "place",
           countryId: actorId,
           territoryId: id,
           unitId: drag.unit,
-          amount: 1
+          amount: amount
         });
         if (check.ok) found[id] = { kind: "place", toId: id };
       });
       return found;
     }
+    if (amount > freeUnits(drag.from, drag.unit)) return found;
+    const phase = rules.phaseOf(state);
     const board = rules.destinations(state, drag.from);
     (board.legal || []).forEach(function (option) {
       if (!option.routes || !option.routes[drag.unit]) return;
+      if (phase === "combatMove" && option.kind !== "attack") return;
+      if (phase === "noncombat" && option.kind !== "move") return;
+      if (phase !== "combatMove" && phase !== "noncombat") return;
       const selection = {};
-      selection[drag.unit] = 1;
+      selection[drag.unit] = amount;
       if (option.routes[drag.unit].amphibious && drag.unit !== "transport") selection.transport = 1;
       const type = option.kind === "attack" ? "attack" : "move";
       const check = rules.legalAction(state, {
@@ -314,10 +343,13 @@
     svg.querySelectorAll(".territory").forEach(function (node) {
       const id = node.getAttribute("data-id");
       const hit = legal[id];
-      node.classList.toggle("drag-move", !!(hit && hit.kind !== "attack"));
+      node.classList.toggle("drag-move", !!(hit && hit.kind === "move"));
       node.classList.toggle("drag-attack", !!(hit && hit.kind === "attack"));
+      node.classList.toggle("drag-place", !!(hit && hit.kind === "place"));
     });
-    paintDragRoute(territoryAt(clientX, clientY) && legal[territoryAt(clientX, clientY)]);
+    const under = territoryAt(clientX, clientY);
+    const underId = under && under.getAttribute("data-id");
+    paintDragRoute(underId && legal[underId]);
   }
 
   function dropPieceDrag(clientX, clientY) {
@@ -327,30 +359,115 @@
     const legal = legalDrops(drag, actorId);
     clearDragMarks();
     const nudged = Math.hypot(clientX - (drag.x || clientX), clientY - (drag.y || clientY));
-    if (nudged < 8 && !drag.place) {
+    const spec = (rules.unitCatalogue || []).filter(function (item) { return item.id === drag.unit; })[0];
+    const unitName = spec ? spec.name : drag.unit;
+    const amount = Math.max(1, drag.amount | 0);
+    if (nudged < 8 && !drag.place && !drag.card) {
       const territory = state.territories[drag.from];
       const have = territory ? (territory.units[drag.unit] | 0) : 0;
       ui.selectedId = drag.from;
+      ui.highlightType = drag.unit;
       ui.pick = ui.pick || {};
       const next = (ui.pick[drag.unit] | 0) + 1;
       ui.pick[drag.unit] = have && next <= have ? next : 0;
-      const spec = (rules.unitCatalogue || []).filter(function (item) { return item.id === drag.unit; })[0];
-      ui.notice = ui.pick[drag.unit] ? "Selected " + (spec ? spec.name : drag.unit) + " " + ui.pick[drag.unit] + "." : "Cleared that unit from the order.";
+      ui.notice = ui.pick[drag.unit] ? "Selected " + unitName + " " + ui.pick[drag.unit] + "." : "Cleared that unit from the order.";
+      ui.frameOnDraw = drag.from;
       draw();
       return;
     }
-    const option = hover && legal[hover];
+    if (nudged < 8 && drag.card) {
+      ui.highlightType = drag.unit;
+      if (drag.from) {
+        ui.selectedId = drag.from;
+        ui.frameOnDraw = drag.from;
+      }
+      ui.notice = drag.place
+        ? (rules.phaseOf(state) === "mobilize"
+          ? "Drag the reserve onto a highlighted territory, then confirm with Place. It stays off the map until then."
+          : "Purchased units are waiting in reserve. They cannot be placed until Place units.")
+        : "Drag onto a highlighted destination to stage the order, or choose a destination and press Stage. The unit stays in place and the treasury does not change.";
+      draw();
+      return;
+    }
+    if (drag.place) {
+      const phase = rules.phaseOf(state);
+      if (phase !== "mobilize") {
+        ui.highlightType = drag.unit;
+        ui.notice = "Purchased units are waiting in reserve. They cannot be placed until Place units.";
+        draw();
+        return;
+      }
+      const territoryId = hover ? hover.getAttribute("data-id") : "";
+      const territory = territoryId && state.territories[territoryId];
+      const check = territory ? rules.legalAction(state, {
+        type: "place",
+        countryId: actorId,
+        territoryId: territoryId,
+        unitId: drag.unit,
+        amount: amount
+      }) : { ok: false, reason: "Drop the reserve on a friendly territory, port, or base." };
+      if (!check.ok) {
+        ui.notice = check.reason;
+        draw();
+        return;
+      }
+      ui.selectedId = territoryId;
+      ui.highlightType = drag.unit;
+      ui.placeDraft = { unitId: drag.unit, territoryId: territoryId, amount: amount };
+      ui.frameOnDraw = territoryId;
+      ui.notice = "Place " + amount + " " + unitName + " in " + territory.name + ". Confirm with Place. The unit stays in reserve until then.";
+      draw();
+      return;
+    }
+    if (amount > freeUnits(drag.from, drag.unit)) {
+      const from = state.territories[drag.from];
+      ui.notice = "Those units are already staged or have moved. They stay in " + (from ? from.name : "place") + " until the order is removed or resolved.";
+      draw();
+      return;
+    }
+    const option = hover && legal[hover.getAttribute("data-id")];
     if (!option) {
-      ui.notice = hover ? "That destination is not a legal order." : "";
+      const phase = rules.phaseOf(state);
+      let reason = hover ? "That destination is not a legal order." : "Drop on a highlighted destination.";
+      if (hover && drag.from && actorId) {
+        const toId = hover.getAttribute("data-id");
+        const selection = {};
+        selection[drag.unit] = amount;
+        const wanted = phase === "noncombat" ? "move" : "attack";
+        const check = rules.legalAction(state, {
+          type: wanted,
+          countryId: actorId,
+          fromId: drag.from,
+          toId: toId,
+          selection: selection
+        });
+        if (!check.ok) reason = check.reason;
+      }
+      ui.notice = reason;
       draw();
       return;
     }
-    const action = option.kind === "place"
-      ? { type: "place", countryId: actorId, territoryId: option.toId, unitId: drag.unit, amount: 1 }
-      : { type: option.kind, countryId: actorId, fromId: drag.from, toId: option.toId, selection: option.selection };
-    const result = rules.stageAction(state, action);
-    ui.notice = result.ok ? "Staged. It is not resolved until you resolve the queue or advance the phase." : result.reason;
-    if (result.ok) autosave();
+    const from = state.territories[drag.from];
+    const to = state.territories[option.toId];
+    const result = rules.stageAction(state, {
+      type: option.kind,
+      countryId: actorId,
+      fromId: drag.from,
+      toId: option.toId,
+      selection: option.selection
+    });
+    const route = option.steps && option.steps.length
+      ? option.steps.map(function (id) { return state.territories[id] ? state.territories[id].name : id; }).join(" → ")
+      : (from ? from.name : drag.from) + " → " + (to ? to.name : option.toId);
+    ui.notice = result.ok
+      ? "Staged " + (option.kind === "attack" ? "attack" : "move") + ": " + amount + " " + unitName + ", " + route + ". The unit stays in " + (from ? from.name : "place") + ". Treasury is unchanged."
+      : result.reason;
+    if (result.ok) {
+      ui.selectedId = drag.from;
+      ui.highlightType = drag.unit;
+      ui.destId = option.toId;
+      autosave();
+    }
     draw();
   }
 
@@ -1203,6 +1320,7 @@
       }
     } else if (act === "place" && state) {
       const actorId = renderApi.actingId(state, ui);
+      ui.placeDraft = null;
       issue({
         type: "place",
         countryId: actorId,
@@ -1264,6 +1382,49 @@
       saveDisplay();
     } else if (act === "roster") {
       ui.highlightType = node.dataset.unit || "";
+    } else if (act === "force-focus" && state) {
+      openInspect(node.dataset.id);
+      ui.highlightType = node.dataset.unit || "";
+      ui.selectedId = node.dataset.id;
+      ui.frameOnDraw = node.dataset.id;
+    } else if (act === "force-qty" && state) {
+      ui.forceQty = ui.forceQty || {};
+      const key = node.dataset.from + ":" + node.dataset.unit;
+      const current = ui.forceQty[key] == null ? 1 : ui.forceQty[key];
+      ui.forceQty[key] = stepCount(current, Number(node.dataset.max) || 0, node.dataset.dir);
+    } else if (act === "drag-hint" && state) {
+      ui.highlightType = node.dataset.unit || "";
+      if (node.dataset.from) {
+        ui.selectedId = node.dataset.from;
+        ui.frameOnDraw = node.dataset.from;
+      }
+      if (node.getAttribute("data-drag") === "reserve" && rules.phaseOf(state) !== "mobilize") {
+        ui.notice = "Purchased units are waiting in reserve. They cannot be placed until Place units.";
+      } else if (node.getAttribute("data-drag") === "reserve") {
+        ui.notice = "Drag the reserve onto a highlighted territory, then confirm with Place. It stays off the map until then.";
+      } else {
+        ui.notice = "Drag onto a highlighted destination to stage the order, or choose a destination and press Stage. The unit stays in place and the treasury does not change.";
+      }
+    } else if (act === "force-stage" && state) {
+      const actorId = renderApi.actingId(state, ui);
+      const fromId = node.dataset.from;
+      const unitId = node.dataset.unit;
+      const key = fromId + ":" + unitId;
+      const toId = (ui.forceDest && ui.forceDest[key]) || "";
+      const amount = Number(node.dataset.count) || 1;
+      const phase = rules.phaseOf(state);
+      const type = phase === "noncombat" ? "move" : "attack";
+      if (!toId) ui.notice = "Choose a destination, then Stage.";
+      else if (amount > freeUnits(fromId, unitId)) ui.notice = "Those units are already staged or have moved. They stay in place until the order is removed or resolved.";
+      else {
+        const selection = {};
+        selection[unitId] = amount;
+        const board = rules.destinations(state, fromId);
+        const option = (board.legal || []).filter(function (item) { return item.toId === toId; })[0];
+        if (option && option.routes && option.routes[unitId] && option.routes[unitId].amphibious && unitId !== "transport") selection.transport = 1;
+        issue({ type: type, countryId: actorId, fromId: fromId, toId: toId, selection: selection }, { stage: true });
+        return;
+      }
     } else if (act === "map-menu") {
       ui.mapMenu = !ui.mapMenu;
     } else if (act === "local-note") {
@@ -1467,6 +1628,10 @@
     else if (field === "dest") {
       ui.destId = event.target.value;
       if (ui.destId && ui.selectedId) ui.frameOnDraw = [ui.selectedId, ui.destId];
+    } else if (field === "force-dest") {
+      ui.forceDest = ui.forceDest || {};
+      ui.forceDest[event.target.dataset.from + ":" + event.target.dataset.unit] = event.target.value;
+      if (event.target.dataset.from) ui.frameOnDraw = event.target.value ? [event.target.dataset.from, event.target.value] : event.target.dataset.from;
     }
     else if (field === "diplo-target") ui.diploTarget = event.target.value;
     else if (field === "diplo-faction") ui.diploFaction = event.target.value;
@@ -1579,6 +1744,37 @@
     draw();
   }
 
+  function showDragChip(x, y) {
+    if (!pieceDrag) return;
+    let chip = document.getElementById("drag-chip");
+    if (!chip) {
+      chip = document.createElement("div");
+      chip.id = "drag-chip";
+      document.body.appendChild(chip);
+    }
+    const spec = (rules.unitCatalogue || []).filter(function (item) { return item.id === pieceDrag.unit; })[0];
+    const name = spec ? spec.name : pieceDrag.unit;
+    const from = pieceDrag.from && state && state.territories[pieceDrag.from];
+    const phase = state ? rules.phaseOf(state) : "";
+    const verb = pieceDrag.place ? "Reserve" : (phase === "noncombat" ? "Move" : "Attack");
+    chip.textContent = verb + " " + (pieceDrag.amount || 1) + " " + name + (from ? " — " + from.name : "");
+    chip.style.left = (x + 14) + "px";
+    chip.style.top = (y + 14) + "px";
+  }
+
+  function hideDragChip() {
+    const chip = document.getElementById("drag-chip");
+    if (chip) chip.remove();
+  }
+
+  function endCardDrag(event) {
+    if (!pieceDrag || !pieceDrag.card || event.pointerId !== pieceDrag.id) return;
+    hideDragChip();
+    if (event.type === "pointerup") dropPieceDrag(event.clientX, event.clientY);
+    else clearDragMarks();
+    pieceDrag = null;
+  }
+
   function boot() {
     loadDisplay();
     const app = document.getElementById("app");
@@ -1590,13 +1786,44 @@
       if (node.dataset.fold === "history") ui.foldHistory = node.open;
     }, true);
     app.addEventListener("keydown", function (event) {
-      const node = event.target && event.target.closest ? event.target.closest("[data-act='roll-battle']") : null;
-      if (!node || node.disabled) return;
-      if (event.key !== "Enter" && event.key !== " ") return;
-      if (event.repeat) return;
+      const roll = event.target && event.target.closest ? event.target.closest("[data-act='roll-battle']") : null;
+      if (roll && !roll.disabled && (event.key === "Enter" || event.key === " ") && !event.repeat) {
+        event.preventDefault();
+        roll.click();
+        return;
+      }
+      const row = event.target && event.target.closest ? event.target.closest(".force-row") : null;
+      if (!row || (event.key !== "ArrowUp" && event.key !== "ArrowDown") || event.repeat) return;
+      const dir = event.key === "ArrowUp" ? "up" : "down";
+      const qty = row.querySelector('[data-act="force-qty"][data-dir="' + dir + '"]');
+      if (!qty) return;
       event.preventDefault();
-      node.click();
+      qty.click();
     });
+    document.addEventListener("pointerdown", function (event) {
+      const handle = event.target && event.target.closest && event.target.closest("[data-drag]");
+      if (!handle || !app.contains(handle) || event.button !== 0 || handle.disabled) return;
+      pieceDrag = {
+        id: event.pointerId,
+        from: handle.getAttribute("data-from") || "",
+        unit: handle.getAttribute("data-unit") || "",
+        amount: Math.max(1, Number(handle.getAttribute("data-count")) || 1),
+        place: handle.getAttribute("data-drag") === "reserve",
+        x: event.clientX,
+        y: event.clientY,
+        card: true
+      };
+      ui.suppressMapClick = true;
+      showDragChip(event.clientX, event.clientY);
+      previewPieceDrag(event.clientX, event.clientY);
+    }, true);
+    document.addEventListener("pointermove", function (event) {
+      if (!pieceDrag || !pieceDrag.card || event.pointerId !== pieceDrag.id) return;
+      showDragChip(event.clientX, event.clientY);
+      previewPieceDrag(event.clientX, event.clientY);
+    }, true);
+    document.addEventListener("pointerup", endCardDrag, true);
+    document.addEventListener("pointercancel", endCardDrag, true);
     app.addEventListener("change", onChange);
     app.addEventListener("input", onInput);
     document.addEventListener("keydown", onKey);

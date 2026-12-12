@@ -730,6 +730,43 @@
       bright[state.engagement.fromId] = true;
       bright[state.engagement.toId] = true;
     }
+    const typeHere = {};
+    const typeMove = {};
+    const typeAttack = {};
+    const typePlace = {};
+    const highlighted = ui && ui.highlightType;
+    if (highlighted && activeCountry && rules.viewerFor(state, ui) === activeCountry.id) {
+      const lookIds = state.board ? state.board.ids : map.ids;
+      const phaseNow = rules.phaseOf(state);
+      lookIds.forEach(function (id) {
+        const territory = state.territories[id];
+        if (!territory || territory.ownerId !== activeCountry.id) return;
+        if ((territory.units[highlighted] | 0) > 0) {
+          typeHere[id] = true;
+          if (rules.destinations && (phaseNow === "combatMove" || phaseNow === "noncombat" || phaseNow === "combat")) {
+            const options = rules.destinations(state, id).legal || [];
+            options.forEach(function (option) {
+              if (!option.routes || !option.routes[highlighted]) return;
+              if (option.kind === "attack") typeAttack[option.toId] = true;
+              else typeMove[option.toId] = true;
+            });
+          }
+        }
+      });
+      const bag = state.purchased && state.purchased[activeCountry.id];
+      if (bag && (bag[highlighted] | 0) > 0 && (phaseNow === "purchase" || phaseNow === "mobilize")) {
+        lookIds.forEach(function (id) {
+          const check = rules.legalAction(state, {
+            type: "place",
+            countryId: activeCountry.id,
+            territoryId: id,
+            unitId: highlighted,
+            amount: 1
+          });
+          if (check.ok) typePlace[id] = true;
+        });
+      }
+    }
     svg.querySelectorAll(".territory").forEach(function (node) {
       const id = node.getAttribute("data-id");
       const territory = state.territories[id];
@@ -742,6 +779,10 @@
       node.classList.toggle("quiet", !bright[id]);
       node.classList.toggle("legal-move", !!moves[id]);
       node.classList.toggle("legal-attack", !!attacks[id]);
+      node.classList.toggle("type-source", !!typeHere[id]);
+      node.classList.toggle("type-dest", !!typeMove[id]);
+      node.classList.toggle("type-attack", !!typeAttack[id]);
+      node.classList.toggle("type-place", !!typePlace[id]);
       let title = node.firstChild && node.firstChild.localName === "title" ? node.firstChild : null;
       if (!title) {
         title = document.createElementNS("http://www.w3.org/2000/svg", "title");
@@ -1563,6 +1604,7 @@
     const purse = rules.spendable(state, actor);
     const open = phase === "purchase" || phase === "simulation";
     const cells = [];
+    let shownCost = 0;
     (rules.availableUnits ? rules.availableUnits(state) : (rules.unitCatalogue || [])).forEach(function (spec) {
       const room = purse.industry - draftCost(ui, spec.id);
       const anchorId = open ? buyAnchor(state, actor, spec, selected && selected.ownerId === actor.id ? selected : null) : "";
@@ -1578,6 +1620,7 @@
         ? { ok: false, reason: "Purchases are made in Purchase and repair." }
         : (value > 0 ? probe : { ok: false, reason: probe.ok ? "Choose a quantity above 0." : probe.reason });
       if (verdict.ok && cost > room) verdict = { ok: false, reason: "That selection costs " + cost + ". " + Math.max(0, room) + " remains." };
+      shownCost += spec.cost * value;
       cells.push(tokenStack({
         act: "buy-qty",
         unitId: spec.id,
@@ -1595,7 +1638,8 @@
         reason: verdict.reason
       }));
     });
-    return '<div class="buy-row" id="reinforcements"><span class="turn-label">Reinforcements</span><div class="buy-grid">' + cells.join("") + "</div></div>";
+    const left = purse.industry - shownCost;
+    return '<div class="buy-row" id="reinforcements"><span class="turn-label">Reinforcements</span><div class="buy-grid">' + cells.join("") + '</div><p class="buy-live">Selected ' + shownCost + " industry. " + Math.max(0, left) + " remains.</p></div>";
   }
 
   function placeKind(state, actor, id) {
@@ -1625,17 +1669,24 @@
     const bag = (state.purchased && state.purchased[actor.id]) || {};
     const held = Object.keys(bag).filter(function (id) { return (bag[id] | 0) > 0; });
     const phase = rules.phaseOf(state);
-    const open = phase === "purchase" || phase === "mobilize" || phase === "simulation";
+    const open = phase === "mobilize";
     let holding = "";
     if (held.length) {
-      holding = '<div class="buy-row" id="holding"><span class="turn-label">To place</span><div class="buy-grid">';
+      const draft = ui && ui.placeDraft;
+      const draftName = draft && state.territories[draft.territoryId] ? state.territories[draft.territoryId].name : "";
+      const draftSpec = draft ? specById(draft.unitId) : null;
+      holding = '<div class="buy-row reserve-row" id="holding"><span class="turn-label">Reserve</span>';
+      holding += '<p class="reserve-wait">' + (phase === "mobilize"
+        ? (draft && draftName ? "Confirm " + draft.amount + " " + (draftSpec ? draftSpec.name : draft.unitId) + " in " + esc(draftName) + ". The unit is still in reserve until Place." : "Drag a reserve onto a friendly territory, port, or base, then confirm with Place.")
+        : "Waiting in reserve. These cannot be placed until Place units.") + "</p><div class=\"buy-grid\">";
       held.forEach(function (unitId) {
         const spec = specById(unitId);
-        const place = selected && open ? rules.legalAction(state, { type: "place", countryId: actor.id, territoryId: selected.id, unitId: unitId, amount: 1 }) : { ok: false, reason: open ? "Choose a base or port." : "Place these in Purchase or Place units." };
-        holding += '<div class="buy-token" title="' + esc((spec ? spec.name : unitId) + " waiting") + '">' +
+        const place = selected && open ? rules.legalAction(state, { type: "place", countryId: actor.id, territoryId: selected.id, unitId: unitId, amount: 1 }) : { ok: false, reason: open ? "Choose a territory you own that can hold this unit." : "Purchased units are waiting in reserve. They cannot be placed until Place units." };
+        holding += '<div class="buy-token" data-unit="' + unitId + '" title="' + esc((spec ? spec.name : unitId) + " is in reserve and is not on the map.") + '">' +
           '<span class="token-piece ' + (spec ? spec.domain : "land") + '"><span class="token-count">' + (bag[unitId] | 0) + '</span>' +
           '<button type="button" class="token-buy" data-act="place" data-unit="' + unitId + '" data-count="1"' + (place.ok ? "" : " disabled") + ' title="' + esc(place.reason || "Place here") + '">Place</button></span>' +
-          '<span class="token-name">' + esc(spec ? shortUnit(spec) : unitId) + "</span></div>";
+          '<button type="button" class="btn force-drag" data-drag="reserve" data-act="drag-hint" data-unit="' + unitId + '" data-count="1" aria-label="Drag ' + esc(spec ? spec.name : unitId) + ' from reserve onto the map">Drag</button>' +
+          '<span class="token-name">' + esc(spec ? shortUnit(spec) : unitId) + ' <span class="unit-tag unit-reserve">Reserve</span></span></div>';
       });
       holding += "</div></div>";
     }
@@ -1854,7 +1905,8 @@
         else detail = statusWord(known.status) + " " + known.forces;
       }
       const tag = placeKind(state, country, territory.id) || "Theatre";
-      return '<button type="button" class="formation" data-act="locate" data-id="' + territory.id + '"><b>' + esc(territory.name) + "</b><i>" + esc(tag) + "</i><span>" + esc(detail) + "</span></button>";
+      const selectedHere = ui && ui.selectedId === territory.id;
+      return '<button type="button" class="formation"' + (selectedHere ? ' data-selected="true"' : "") + ' data-act="locate" data-id="' + territory.id + '"><b>' + esc(territory.name) + "</b><i>" + esc(tag) + "</i><span>" + esc(detail) + "</span></button>";
     }).join("");
     if (!cards) return "";
     return '<div class="formations" aria-label="Formations">' + cards + "</div>";
@@ -1943,6 +1995,158 @@
     return html;
   }
 
+  function economySheet(state, actor) {
+    if (!actor || !rules.incomeLines || !rules.spendable) return "";
+    const purse = rules.spendable(state, actor);
+    const lines = rules.incomeLines(state, actor.id);
+    const income = lines.reduce(function (sum, line) { return sum + line.contribution; }, 0);
+    const objectives = rules.nationalObjectives ? rules.nationalObjectives(state, actor.id) : [];
+    const bonus = objectives.reduce(function (sum, item) { return sum + (item.met ? item.payout : 0); }, 0);
+    const cut = lines.filter(function (line) { return line.kind === "territory" && line.contribution === 0; }).length;
+    const held = lines.filter(function (line) { return line.kind === "territory"; }).length;
+    let body = '<section class="economy" aria-label="Economy">';
+    body += '<p class="economy-figures" title="Territory income ' + income + ". Met objectives add " + bonus + " once at collection. Research works adds 1 more if owned. Treasury stops at 12. Reserved funds spend only when the order resolves." + '"><span>Treasury <b>' + actor.industry + "</b></span><span>Available <b>" + purse.industry + "</b></span><span>Reserved <b>" + purse.reserved.industry + "</b></span><span>Income <b>" + income + "</b></span><span>Objectives <b>" + bonus + "</b></span></p>";
+    const worksDue = rules.researchOwned && rules.researchOwned(state, actor.id, "works") ? 1 : 0;
+    const incoming = income + worksDue + bonus;
+    const room = Math.max(0, 12 - (actor.industry | 0));
+    const received = Math.min(incoming, room);
+    const lost = incoming - received;
+    if (lost > 0) body += '<p class="cap-note">Next collection: incoming ' + incoming + ", received " + received + ", lost " + lost + " to the treasury cap of 12.</p>";
+    body += '<details class="turn-fold"><summary>Income and objectives</summary>';
+    body += '<p class="economy-lines">';
+    body += lines.map(function (line) {
+      return '<span title="' + esc(line.note) + '">' + esc(line.name) + " " + line.contribution + (line.guaranteed ? "" : " conditional") + "</span>";
+    }).join("");
+    body += "</p>";
+    if (objectives.length) {
+      body += '<p class="objectives" aria-label="National objectives">';
+      objectives.forEach(function (item) {
+        body += '<span class="' + (item.met ? "met" : "unmet") + '" title="' + esc(item.detail) + '">' + esc(item.name) + " +" + item.payout + " " + (item.met ? "met" : "not met") + "</span>";
+      });
+      body += "</p>";
+    }
+    body += '<p class="economy-note">' + (cut ? cut + " of " + held + " theatres are out of supply, so they add no income and cannot attack. No separate upkeep." : "All held theatres are in supply.") + "</p>";
+    const entries = (state.ledger || []).filter(function (entry) { return entry.countryId === actor.id; }).slice(-3);
+    body += '<p class="ledger-log" aria-label="Transactions">';
+    if (!entries.length) body += "<span>No transactions yet.</span>";
+    entries.forEach(function (entry) {
+      const sign = entry.delta > 0 ? "+" + entry.delta : String(entry.delta);
+      body += "<span>" + (entry.delta ? sign + " " : "") + esc(entry.text) + "</span>";
+    });
+    body += "</p></details></section>";
+    return body;
+  }
+
+  function stagedCount(state, fromId, unitId) {
+    let n = 0;
+    (state.orderQueue || []).forEach(function (action) {
+      if (!action || action.fromId !== fromId || !action.selection) return;
+      if (action.type !== "move" && action.type !== "attack") return;
+      n += action.selection[unitId] | 0;
+    });
+    return n;
+  }
+
+  function forceSheet(state, ui, country) {
+    if (!country || country.eliminated) return "";
+    const viewer = rules.viewerFor ? rules.viewerFor(state, ui) : null;
+    if (viewer !== country.id) return "";
+    const phase = rules.phaseOf(state);
+    const ordering = phase === "combatMove" || phase === "noncombat" || (phase === "combat" && !state.engagement);
+    const verb = phase === "noncombat" ? "move" : "attack";
+    const rows = [];
+    Object.keys(state.territories).forEach(function (id) {
+      const territory = state.territories[id];
+      if (!territory || territory.ownerId !== country.id) return;
+      const movedBag = (state.moved && state.moved[id]) || {};
+      Object.keys(territory.units || {}).forEach(function (unitId) {
+        const count = territory.units[unitId] | 0;
+        if (count < 1) return;
+        const spec = specById(unitId);
+        const staged = stagedCount(state, id, unitId);
+        const moved = movedBag[unitId] | 0;
+        const free = Math.max(0, count - moved - staged);
+        const key = id + ":" + unitId;
+        const stored = ui && ui.forceQty && ui.forceQty[key] != null ? (ui.forceQty[key] | 0) : Math.min(1, free);
+        const qty = Math.max(0, Math.min(free, stored));
+        const selected = !!(ui && ui.selectedId === id && (!ui.highlightType || ui.highlightType === unitId));
+        rows.push({ id: id, territory: territory, unitId: unitId, spec: spec, count: count, staged: staged, free: free, qty: qty, selected: selected, key: key });
+      });
+    });
+    rows.sort(function (a, b) {
+      const byPlace = a.territory.name.localeCompare(b.territory.name);
+      if (byPlace) return byPlace;
+      return (a.spec ? a.spec.name : a.unitId).localeCompare(b.spec ? b.spec.name : b.unitId);
+    });
+    let body = '<div class="force-sheet" aria-label="Deployed units">';
+    if (!rows.length) body += "<p>No deployed units.</p>";
+    rows.forEach(function (row) {
+      const name = row.spec ? row.spec.name : row.unitId;
+      const label = name + " ×" + row.count + " — " + row.territory.name;
+      let options = "";
+      let stageReason = "Choose a destination.";
+      let stageOk = false;
+      if (!ordering) stageReason = "Attacks are staged in Combat movement. Friendly moves are staged in Non-combat movement.";
+      else if (row.free < 1) stageReason = "Those units are already staged or have moved. They stay in " + row.territory.name + " until the order is removed or resolved.";
+      else if (rules.destinations) {
+        const board = rules.destinations(state, row.id);
+        const legal = (board.legal || []).filter(function (option) {
+          if (!option.routes || !option.routes[row.unitId]) return false;
+          return verb === "move" ? option.kind === "move" : option.kind === "attack";
+        });
+        const picked = ui && ui.forceDest ? ui.forceDest[row.key] : "";
+        legal.forEach(function (option) {
+          const word = option.kind === "attack" ? "Attack" : "Move";
+          options += '<option value="' + option.toId + '"' + (picked === option.toId ? " selected" : "") + ">" + word + " · " + esc(option.name) + "</option>";
+        });
+        if (!legal.length) stageReason = verb === "attack" ? "No legal attack from " + row.territory.name + "." : "No friendly destination from " + row.territory.name + ".";
+        else stageOk = !!(picked && row.qty > 0 && legal.some(function (option) { return option.toId === picked; }));
+        if (stageOk) {
+          const chosen = legal.filter(function (option) { return option.toId === picked; })[0];
+          stageReason = (verb === "attack" ? "Stage attack" : "Stage move") + ": " + row.qty + " " + name + ", " + row.territory.name + " → " + (chosen ? chosen.name : picked) + ". The unit stays in " + row.territory.name + " and the treasury does not change.";
+        } else if (legal.length && row.free > 0) stageReason = "Choose a destination, then Stage. Dragging the row onto the map does the same. The unit stays in " + row.territory.name + ".";
+      }
+      body += '<div class="force-row' + (row.staged ? " staged" : "") + '"' + (row.selected ? ' data-selected="true"' : "") + ' data-from="' + row.id + '" data-unit="' + row.unitId + '">';
+      body += '<button type="button" class="force-name" data-act="force-focus" data-id="' + row.id + '" data-unit="' + row.unitId + '">' + esc(label) + "</button>";
+      body += '<span class="unit-tag">Deployed ' + row.count + "</span>";
+      if (row.staged) body += '<span class="unit-tag unit-staged">Staged ' + row.staged + "</span>";
+      body += '<button type="button" class="btn force-qty" data-act="force-qty" data-dir="down" data-from="' + row.id + '" data-unit="' + row.unitId + '" data-max="' + row.free + '" aria-label="Fewer ' + esc(name) + '">−</button>';
+      body += '<span class="force-count">' + row.qty + "</span>";
+      body += '<button type="button" class="btn force-qty" data-act="force-qty" data-dir="up" data-from="' + row.id + '" data-unit="' + row.unitId + '" data-max="' + row.free + '" aria-label="More ' + esc(name) + '">+</button>';
+      body += '<button type="button" class="btn force-drag" data-drag="force" data-act="drag-hint" data-from="' + row.id + '" data-unit="' + row.unitId + '" data-count="' + row.qty + '" aria-label="Drag ' + esc(label) + ' onto the map"' + (row.qty > 0 ? "" : " disabled") + ">Drag</button>";
+      body += '<label class="force-dest">Destination<select data-field="force-dest" data-from="' + row.id + '" data-unit="' + row.unitId + '" aria-label="Destination for ' + esc(label) + '"><option value="">Choose</option>' + options + "</select></label>";
+      body += '<button type="button" class="btn force-stage" data-act="force-stage" data-from="' + row.id + '" data-unit="' + row.unitId + '" data-count="' + row.qty + '"' + (stageOk ? "" : " disabled") + ' title="' + esc(stageReason) + '">Stage</button>';
+      body += "</div>";
+    });
+    const losses = (state.ledger || []).filter(function (entry) { return entry.countryId === country.id && entry.kind === "loss"; }).slice(-2);
+    if (losses.length) body += '<p class="unit-lost">' + losses.map(function (entry) { return "Lost: " + esc(entry.text); }).join(" ") + "</p>";
+    body += "</div>";
+    return body;
+  }
+
+  function orderMeta(state, action) {
+    let cost = "";
+    if (action.type === "reinforce") {
+      const spec = specById(action.unitId || "infantry");
+      cost = spec ? spec.cost * (action.amount | 0) + " industry, staged" : "staged";
+    } else if (action.type === "research") cost = "research cost reserved";
+    else if (action.type === "fortify") cost = "3 industry, staged";
+    else if (action.type === "port") cost = "4 industry, staged";
+    else if (action.type === "base") cost = "3 industry, staged";
+    else if (action.type === "allegiance") cost = "2 influence, staged";
+    else if (action.type === "openHostilities") cost = "1 influence, staged";
+    else cost = "staged";
+    let route = "";
+    if (action.fromId && action.toId && rules.destinations) {
+      const board = rules.destinations(state, action.fromId);
+      const option = (board.legal || []).filter(function (item) { return item.toId === action.toId; })[0];
+      const unitId = action.selection && Object.keys(action.selection)[0];
+      const path = option && unitId && option.routes && option.routes[unitId];
+      if (path && path.steps) route = pathNames(state, path.steps);
+    }
+    return [route, cost].filter(Boolean).join(" · ");
+  }
+
   function turnBar(state, ui, actor) {
     const active = state.countries[state.activeCountryId];
     if (!active || state.mode !== "turn") return "";
@@ -1974,11 +2178,13 @@
     }
     const clockUrgent = state.settings && state.settings.clockEnabled && state.clock && active.control === "human" && state.clock.remaining <= (rules.CLOCK_URGENT || 30);
     status += '<div class="turn-clock' + (clockUrgent ? " urgent" : "") + '">' + clockControl(state, ui) + "</div></div>";
+    const economy = own && actor ? economySheet(state, actor) : "";
     const thinking = ui && ui.aiPreview && ui.aiPreview.countryId === active.id
       ? '<p class="turn-note ai-think">' + esc(ui.aiPreview.text) + "</p>"
       : (!own && active.control === "ai" ? '<p class="turn-note ai-think">' + esc(active.name) + " is reading the board.</p>" : "");
     const roster = rosterCards(state, active, ui);
     const formations = formationStrip(state, ui, active);
+    const forces = own && actor ? forceSheet(state, ui, actor) : "";
     const ordering = phaseNow === "combatMove" || phaseNow === "noncombat" || (phaseNow === "combat" && !state.engagement);
     let units = "";
     let reason = "";
@@ -2065,7 +2271,8 @@
     if (queued.length) {
       queue = '<div class="turn-queue">' + queued.map(function (action, index) {
         const tag = action.source === "strategy" ? "Strategy · " : "";
-        return '<div class="queue-row"><span>' + esc(tag + orderLabel(state, action)) + '</span><button type="button" class="btn" data-act="amend-order" data-index="' + index + '">Amend</button><button type="button" class="btn-quiet" data-act="unstage" data-index="' + index + '">Remove</button></div>';
+        const meta = orderMeta(state, action);
+        return '<div class="queue-row"><span>' + esc(tag + orderLabel(state, action)) + (meta ? " · " + esc(meta) : "") + '</span><button type="button" class="btn" data-act="amend-order" data-index="' + index + '">Amend</button><button type="button" class="btn-quiet" data-act="unstage" data-index="' + index + '">Remove</button></div>';
       }).join("") + "</div>";
     }
     let tools = "";
@@ -2074,9 +2281,11 @@
     if (own && actor && phaseNow === "mobilize") tools += placeBoard(state, ui, actor, selected);
     else if (own && actor && phaseNow !== "purchase" && state.purchased && state.purchased[actor.id] && Object.keys(state.purchased[actor.id]).some(function (id) { return state.purchased[actor.id][id] > 0; })) tools += placeBoard(state, ui, actor, selected);
     const dice = own && state.engagement ? '<div class="board-dice">' + battleBody(state, ui) + "</div>" : "";
-    return '<section class="turn-bar" aria-label="Player board">' + status + thinking + roster + formations + tools + units +
-      '<div class="turn-main">' + actions + strategy + "</div>" +
-      dice + decisionCard(state, actor) + queue + "</section>";
+    const forceOpen = ordering || phaseNow === "mobilize";
+    const forceBlock = '<details class="turn-fold"' + (forceOpen ? " open" : "") + '><summary>Deployed forces</summary>' + roster + formations + forces + "</details>";
+    return '<section class="turn-bar" aria-label="Player board">' + status + economy + thinking + tools +
+      '<div class="turn-main">' + units + actions + strategy + "</div>" +
+      dice + decisionCard(state, actor) + queue + forceBlock + "</section>";
   }
 
   function ordersCard(state, ui, actor) {

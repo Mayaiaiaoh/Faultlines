@@ -182,7 +182,7 @@
         const spec = catalogue[id];
         if (!spec) return;
         const count = report.units[id] | 0;
-        const shown = many ? Math.min(count, 2) : 1;
+        const shown = count <= 3 ? count : 1;
         list.push({ id: id, domain: spec.domain, shown: shown, count: count, ghost: report.status === "last-known" });
       });
       return list;
@@ -278,7 +278,7 @@
           drawMesh(group.id, ndcX, ndcY, scale, tilt, yaw, color, select, squash, alpha);
         });
         const revealCount = group.id !== "submarine" || report.status === "confirmed" || report.status === "shared";
-        if (revealCount && group.count > 1) {
+        if (revealCount && group.count > 3) {
           const point = screenOf(svg, anchor.x, anchor.y);
           if (point) tags.push({ x: point.x, y: point.y - modelPx * 0.85, text: group.estimated ? "~" + group.count : "×" + group.count });
         }
