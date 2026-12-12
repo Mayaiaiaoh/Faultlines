@@ -34,6 +34,24 @@
   };
 
   Mesh.prototype.box = function (x, y, z, w, h, d, tint) {
+    // Chamfer the corners and upper rim where a highlight is visible at board scale.
+    if (Math.min(w,d) >= .12 && h >= .065) {
+      const radius = Math.min(.052,w*.19,d*.19,h*.42);
+      const ring = (height,inset) => {
+        const a = w/2-inset, b = d/2-inset, c = radius-inset*.55;
+        return [[-a+c,b],[a-c,b],[a,b-c],[a,-b+c],[a-c,-b],[-a+c,-b],[-a,-b+c],[-a,b-c]]
+          .map(([dx,dz]) => [x+dx,height,z+dz]);
+      };
+      const low = ring(y,0), rim = ring(y+h-radius*.65,0), top = ring(y+h,radius*.65);
+      for (let i=0;i<8;i++) {
+        const j = (i+1)%8;
+        this.quad(low[i],low[j],rim[j],rim[i],tint);
+        this.quad(rim[i],rim[j],top[j],top[i],tint);
+        this.tri(top[i],top[j],[x,y+h,z],tint);
+        this.tri(low[j],low[i],[x,y,z],tint);
+      }
+      return;
+    }
     const x0 = x - w / 2;
     const x1 = x + w / 2;
     const y0 = y;
@@ -58,11 +76,11 @@
     const z1 = z + d / 2;
     const tipLow = [x, y0, z1];
     const tipHigh = [x, y1, z1];
-    this.quad([x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], tint);
-    this.tri([x0, y1, z0], [x1, y1, z0], tipHigh, tint);
-    this.tri([x1, y0, z0], [x0, y0, z0], tipLow, tint);
-    this.quad([x0, y0, z0], [x0, y1, z0], tipHigh, tipLow, tint);
-    this.quad([x1, y1, z0], [x1, y0, z0], tipLow, tipHigh, tint);
+    this.quad([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], tint);
+    this.tri([x1, y1, z0], [x0, y1, z0], tipHigh, tint);
+    this.tri([x0, y0, z0], [x1, y0, z0], tipLow, tint);
+    this.quad([x0, y0, z0], tipLow, tipHigh, [x0, y1, z0], tint);
+    this.quad([x1, y1, z0], tipHigh, tipLow, [x1, y0, z0], tint);
   };
 
   Mesh.prototype.pack = function () {
@@ -74,14 +92,29 @@
   };
 
   function base(mesh, w, d) {
-    mesh.box(0, 0, 0, w, 0.1, d, 2);
+    // A bevelled plinth, with a dark foot, brass lip and inset enamel surface.
+    const n = 16;
+    function point(i,r,y) {
+      const a = i*2*Math.PI/n;
+      return [Math.cos(a)*w*r/2,y,Math.sin(a)*d*r/2];
+    }
+    for (let i=0;i<n;i++) {
+      for (const [r,y,r2,y2,tint] of [[.93,0,1,.025,3],[1,.025,1,.063,2],[1,.063,.87,.096,2],[.87,.096,.82,.1,3]]) {
+        mesh.quad(point(i,r,y),point(i,r2,y2),point(i+1,r2,y2),point(i+1,r,y),tint);
+      }
+      mesh.tri(point(i,.82,.1),[0,.1,0],point(i+1,.82,.1),3);
+    }
   }
 
   function figure(mesh, x, z) {
     mesh.box(x - 0.045, 0.06, z, 0.07, 0.22, 0.07, 0);
     mesh.box(x + 0.045, 0.06, z, 0.07, 0.22, 0.07, 0);
     mesh.box(x, 0.28, z, 0.26, 0.28, 0.16, 0);
-    mesh.box(x, 0.58, z, 0.16, 0.14, 0.14, 1);
+    mesh.box(x, 0.55, z, 0.145, 0.13, 0.14, 2);
+    mesh.box(x, 0.675, z, 0.2, 0.032, 0.19, 3);
+    mesh.box(x, 0.707, z, 0.16, 0.06, 0.15, 1);
+    mesh.box(x, 0.32, z, 0.27, 0.045, 0.175, 2);
+    mesh.box(x-0.144, 0.33, z, 0.065, 0.2, 0.115, 1);
     mesh.box(x + 0.12, 0.4, z + 0.12, 0.04, 0.04, 0.36, 1);
   }
 

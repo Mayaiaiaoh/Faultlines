@@ -46,7 +46,7 @@ Taking a capital conquers that country. Its other territories transfer to the co
 Two checks run after every resolved order. They use the faction flags of the era that is on the table.
 
 - Last alliance. If more than one faction is marked at war, and only one of those factions still has a country in the field, that faction wins.
-- Territory. A faction that controls 12 of the 16 theatres wins. Captures and allegiance changes both count. Exploration grounds do not.
+- Territory. Outside Gettysburg, a faction that controls 12 theatres wins. Unclaimed spaces do not count. Captures and allegiance changes both count. Exploration grounds do not.
 
 | Era | Factions at war at the start | How a campaign ends |
 | --- | --- | --- |
