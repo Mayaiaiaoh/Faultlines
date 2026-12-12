@@ -1,20 +1,52 @@
 # FAULTLINES
 
-A browser grand-strategy board game. One campaign can be played as 1914, 1939, or a near-future war in 2045. The first edition is local: you, hotseat humans, and AI countries at one machine.
+A browser grand-strategy board game. Choose from eight timeline campaigns or the standalone Gettysburg battle. The first edition is local: you, hotseat humans, and AI countries at one machine.
 
 There are no runtime dependencies. The rules live in plain JavaScript and do not import a game framework. Forces are original low-poly models drawn with WebGL on the flat map. Three.js is not used.
+
+## Colours
+
+Open Colours on the start screen or the game toolbar. Original, Fjord, Lagoon, Dusk and High contrast work with all three presentations. The palette is local to this browser. During a campaign, select a country swatch to override its colour for that era. Reset restores the default palette and clears overrides for the current era. Supply and production retain their own scales.
+
+## Admiralty and Faultlines
+
+Choose **Try a Faultline** to open a fictional two-player practice battle after a scripted first round. Pick orders for both sides. Save downloads a practice copy and leaves the browser campaign intact. Choose New to return to setup. The theme menu switches between Admiralty, Strategy board and 2D anime during play.
+
+A battle involving a local player brings the contested area into view and pauses the turn clock. Locate returns to the action after panning. Hold is free. Press and Guard each cost two industry for a single round. If both sides survive the opening round, a Faultline forms. Each side can then bring in one available land unit per round instead of a tactic. Its neighbouring territory must be owned, supplied, free of staged departures and able to retain a land unit. Retreat or resolution ends the Faultline.
+
+Auto stages a suggested order for review during a human turn. During battle, Auto handles one round or pending losses. It can call in reinforcements. Auto-resolve delegates the rest of the battle.
+
+## Full Auto and movement trails
+
+Full Auto plays the remaining phases of one human turn, starting with staged orders. It uses the chosen strategy, can spend industry and fight, and passes after collection. It pauses at a human defence or an invalid queued order. It does not independently initiate hostilities or propose an allegiance. Stop Full Auto leaves resolved actions in place. Auto still stages one suggestion.
+
+Political view animates a representative miniature of each moving type along its route. The browser remembers 64 completed journeys during play, separate from saves. The filter above the map shows the last six overall or for a single country and replays its latest route. Hide trails suppresses completed routes. Reduced motion keeps the lines. Movement information is public to the local table.
+
+Open docs/Design-Review.html for the interactive game review. Run node test/audit.js 20 30 high for the revised simulation batch.
+
+## Command table
+
+Player board keeps purchases, orders and deployed units beside the map. Intelligence opens the field manual, country information and diplomacy. Map only expands the camera area. On narrow portrait displays the controls sit below the map. Clock settings are at the bottom of the Player board.
+
+On macOS, double-click Start-Faultlines.command to serve the game on a free local port. Save a JSON copy before closing since a different port uses a different browser save store. For a fixed port use npm start. To make a standalone edition run `node tools/standalone.js ../Faultlines.html`.
+
+## Battlefield and table activity
+
+Political shows miniatures. Strength shows confirmed and shared totals, estimates (≈), last known reports (◷) and unknowns (?). Supply shows connection to a capital. Production shows the base value before trade losses and bonuses. Find theatre changes only the camera.
+
+The bottom strip shows the latest 80 campaign events with staged orders and AI previews above them. Click Moves to return to the newest entry. Choose a local human seat, type a message, then press Enter or Send. Everyone at the same device can see these messages. The last 80 messages are saved in the campaign JSON and browser save. There is no network chat. Expand and minimise adjust the strip without changing the campaign.
 
 ## Run
 
 From this folder:
 
 ```bash
-python3 -m http.server 8765
+python3 -m http.server 8765 --bind 127.0.0.1
 ```
 
-Open [http://localhost:8765](http://localhost:8765). `index.html` is the page.
+Open [http://127.0.0.1:8765](http://127.0.0.1:8765). `index.html` is the page.
 
-`npm test` runs the rules checks with Node. `npm start` is only a shortcut for the same Python server. npm itself is optional.
+`npm test` runs the rules and table rendering checks with Node. `npm start` is only a shortcut for the same Python server. npm itself is optional.
 
 ## Play
 
@@ -23,7 +55,7 @@ Open [http://localhost:8765](http://localhost:8765). `index.html` is the page.
 3. Select a territory on the world map. Scroll to zoom, drag to pan, or use the zoom buttons. Legal moves and attacks are marked. Battles show both dice.
 4. Diplomacy can propose a new allegiance or open hostilities. Both are explicit.
 5. Save writes this browser's local storage and downloads a JSON file. Load accepts either.
-6. The presentation switch moves between the strategy board and the 2D anime board without resetting the campaign.
+6. The presentation switch moves between Admiralty, Strategy board and 2D anime without resetting the campaign.
 
 Turn mode and timeline mode are separate. The play clock is a deadline on each human turn, from 30 seconds to one week. Two human seats can veto an expiry; that country then collects automatically, gives no orders, and still rolls a defence die if attacked. Timeline speed (1×, 2×, 4×, 8×) only changes the wait between AI ticks. Space pauses the timeline when you are not typing in a field.
 

@@ -463,6 +463,37 @@
     });
   }
 
+  // One click stages one legal recommendation, never a declaration or a die roll.
+  function stageSuggested(state) {
+    const id = state.activeCountryId;
+    const country = state.countries[id];
+    if (state.mode !== "turn" || state.engagement || country?.control !== "human" || state.seats.role !== "player")
+      return {ok:false,reason:"Auto is available on a human turn outside battle."};
+    const queue = state.orderQueue || [];
+    const phase = rules.phaseOf(state);
+    const choices = [];
+    if (phase === "mobilize") {
+      const bag = state.purchased?.[id] || {};
+      const places = rules.ownedTerritories(state,id).slice().sort((a,b) => Number(b.id===country.capital)-Number(a.id===country.capital));
+      for (const unitId of Object.keys(bag)) {
+        if (bag[unitId] < 1 || queue.some(a=>a.type==="place" && a.unitId===unitId)) continue;
+        for (const place of places) choices.push({type:"place",countryId:id,territoryId:place.id,unitId,amount:bag[unitId],source:"strategy"});
+      }
+    } else {
+      proposals(state,id,country.doctrine || "defensive").forEach(function (item) {
+        const a = item.action;
+        if (["openHostilities","allegiance","eventChoice","explore"].includes(a.type)) return;
+        if (queue.some(b => a.fromId ? a.fromId === b.fromId :
+          (a.type === b.type && a.territoryId === b.territoryId && a.track === b.track && a.unitId === b.unitId && a.laneId === b.laneId))) return;
+        choices.push(a);
+      });
+    }
+    for (const action of choices) {
+      if (rules.stageAction(state,action).ok) return {ok:true,action};
+    }
+    return {ok:false,reason:queue.length ? "No further suggestion. Review your staged orders." : "No suitable order. You can advance the phase."};
+  }
+
   function runAiTurn(state, rng) {
     const countryId = state.activeCountryId;
     const country = state.countries[countryId];
@@ -498,6 +529,7 @@
     consult: consult,
     chooseAction: chooseAction,
     proposals: proposals,
+    stageSuggested: stageSuggested,
     runAiTurn: runAiTurn,
     adaptProfile: adaptProfile
   };

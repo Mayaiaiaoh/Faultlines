@@ -26,7 +26,7 @@
       playerCountryId: "britain",
       strategistCountryId: "germany",
       strategistProfile: "diplomatic",
-      presentation: "board",
+      presentation: "admiralty",
       aiEnabled: true,
       risk: 40,
       clockEnabled: true,
@@ -56,7 +56,7 @@
     resumeError: "",
     map: { x: 0, y: 0, k: 1 },
     suppressMapClick: false,
-    display: { pieces: "single", names: true, lanes: true, grid: true, sites: true, camera: true, tilt: 0.22 },
+    display: { layer: "political", rail: true, allLanes: false, pieces: "single", names: true, lanes: true, grid: true, sites: true, camera: true, tilt: 0.22 },
     cameraHeld: false,
     frameOnDraw: null,
     casualtyPick: {},
@@ -79,6 +79,10 @@
   const MAP_MAX = 140;
 
   function halt() {
+    ui.fullAuto = null;
+    ui.routesFor = "";
+    ui.lastJourney = 0;
+    ui.flights = [];
     session += 1;
     pumping = false;
     clearTimeout(aiHandle);
@@ -93,7 +97,7 @@
     clearInterval(timelineHandle);
     clockHandle = null;
     timelineHandle = null;
-    if (!state || ui.screen !== "game") return;
+    if (!state || ui.screen !== "game" || state.engagement) return;
     if (state.mode === "turn" && state.settings.clockEnabled && !(state.winner && !state.winner.continued)) {
       const active = state.countries[state.activeCountryId];
       if (active && active.control === "human") clockHandle = setInterval(tickClock, 1000);
@@ -107,12 +111,26 @@
   function capture() {
     const side = document.getElementById("side");
     const log = document.getElementById("log-list");
-    return { side: side ? side.scrollTop : 0, log: log ? log.scrollTop : 0 };
+    const board = document.querySelector(".board-scroll");
+    const folds = new Map();
+    document.querySelectorAll(".stage details").forEach(function (el) {
+      if (el.firstElementChild) folds.set(el.firstElementChild.textContent, el.open);
+    });
+    return { side: side ? side.scrollTop : 0, log: log ? log.scrollTop : 0,
+      board: board ? board.scrollTop : 0, context: board && board.dataset.context, folds: folds };
   }
 
   function restore(saved) {
     const side = document.getElementById("side");
     const log = document.getElementById("log-list");
+    const board = document.querySelector(".board-scroll");
+    if (!board || board.dataset.context === saved.context) {
+      document.querySelectorAll(".stage details").forEach(function (el) {
+        const label = el.firstElementChild && el.firstElementChild.textContent;
+        if (saved.folds.has(label)) el.open = saved.folds.get(label);
+      });
+      if (board) board.scrollTop = saved.board;
+    }
     if (side) side.scrollTop = saved.side;
     if (log) log.scrollTop = saved.log;
   }
@@ -162,7 +180,7 @@
     const readout = document.getElementById("zoom-readout");
     if (readout) readout.textContent = Math.round(ui.map.k * 100) + "%";
     if (state) renderApi.syncMapZoom(svg, ui.map.k);
-    if (state && window.FLPieces) {
+    if (state && window.FLPieces && svg.dataset.layer === "political") {
       try { window.FLPieces.sync(svg, state, ui); }
       catch (error) { console.error(error); }
     }
@@ -323,16 +341,13 @@
     if (!route) {
       route = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
       route.id = "drag-route";
-      const camera = svg.querySelector("#world-camera");
-      if (camera) camera.appendChild(route);
+      const overlay = svg.querySelector("#network") || svg.querySelector("#world-camera");
+      if (overlay) overlay.appendChild(route);
     }
     route.setAttribute("class", option.kind === "attack" ? "attack" : "move");
-    route.setAttribute("points", option.steps.map(function (id) {
-      const at = state && state.board && state.board.points && state.board.points[id]
-        ? { x: state.board.points[id][0], y: state.board.points[id][1] }
-        : window.FLMap.point(id, "land");
-      return at ? at.x + "," + at.y : "";
-    }).filter(Boolean).join(" "));
+    route.setAttribute("points", renderApi.routePoints(option.steps, state).map(function (at) {
+      return at.x + "," + at.y;
+    }).join(" "));
   }
 
   function previewPieceDrag(clientX, clientY) {
@@ -478,7 +493,28 @@
     let drag = null;
     let pinch = null;
 
+    const controls = ".zoom-bar, .inspect-hud, .battle-overlay, .map-menu";
+    const readout = frame.querySelector(".atlas-readout");
+    function resetReadout() {
+      if (readout) readout.hidden = true;
+    }
+    frame.addEventListener("pointerleave", resetReadout);
+    frame.addEventListener("pointermove", function (event) {
+      if (!readout || event.buttons || event.pointerType === "touch") return resetReadout();
+      const cell = event.target.closest(".territory[data-caption]");
+      if (!cell) return resetReadout();
+      if (readout.hidden || readout.dataset.id !== cell.dataset.id) {
+        readout.dataset.id = cell.dataset.id;
+        const name = document.createElement("strong");
+        name.textContent = cell.dataset.caption;
+        readout.replaceChildren(name, document.createTextNode(cell.dataset.detail));
+        readout.hidden = false;
+      }
+    });
+
     frame.addEventListener("wheel", function (event) {
+      if (event.target.closest(controls)) return;
+      resetReadout();
       if (!mapSvgEl()) return;
       event.preventDefault();
       let dy = event.deltaY;
@@ -491,6 +527,7 @@
     frame.addEventListener("pointerdown", function (event) {
       if (event.button !== 0) return;
       const handle = event.target.closest && event.target.closest(".piece-handle");
+      if (handle && ui.fullAuto) return;
       if (handle && state) {
         event.preventDefault();
         stopCamera();
@@ -508,7 +545,7 @@
         previewPieceDrag(event.clientX, event.clientY);
         return;
       }
-      if (event.target.closest(".zoom-bar, .inspect-hud, .battle-overlay")) return;
+      if (event.target.closest(controls)) return;
       stopCamera();
       pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       frame.setPointerCapture(event.pointerId);
@@ -563,7 +600,8 @@
         frame.classList.add("dragging");
       }
       const rect = svg.getBoundingClientRect();
-      const scale = rect.width / svg.viewBox.baseVal.width;
+      const scale = Math.min(rect.width / svg.viewBox.baseVal.width, rect.height / svg.viewBox.baseVal.height);
+      if (!scale) return;
       ui.map.x = drag.ox + dx / scale;
       ui.map.y = drag.oy + dy / scale;
       wrapMapX();
@@ -621,8 +659,9 @@
         ? { x: state.board.points[id][0], y: state.board.points[id][1] }
         : (window.FLMap.point(id, "land") || (window.FLGeo && window.FLGeo.theatres && window.FLGeo.theatres[id]));
       if (!at) return;
-      minX = Math.min(minX, at.x);
-      maxX = Math.max(maxX, at.x);
+      const x = ids.length === 2 && isFinite(minX) ? renderApi.nearestX(at.x, minX) : at.x;
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
       minY = Math.min(minY, at.y);
       maxY = Math.max(maxY, at.y);
     });
@@ -736,6 +775,24 @@
     animateCamera(frameTarget(unique));
   }
 
+  function frameBattle() {
+    const id = (state.engagement || state.combat)?.toId;
+    const frame = document.querySelector(".map-frame");
+    const svg = mapSvgEl();
+    if (!id || !frame || !svg) return;
+    const target = frameTarget([id]);
+    if (!target) return;
+    const view = window.FLGeo.view;
+    const scale = Math.min(frame.clientWidth / view.w,frame.clientHeight / view.h);
+    if (!scale) return;
+    const zoom = target.k > 8 ? target.k : 4.1;
+    const centerX = view.x + view.w/2, centerY = view.y + view.h/2;
+    const dx = frame.clientWidth >= 720 ? -183 : 0;
+    const dy = frame.clientWidth >= 720 ? 0 : -frame.clientHeight * 0.29;
+    animateCamera({k:zoom, x:centerX - (centerX-target.x)*zoom/target.k + dx/scale,
+      y:centerY - (centerY-target.y)*zoom/target.k + dy/scale});
+  }
+
   function frameTurn() {
     if (!state) return;
     const ids = [];
@@ -753,7 +810,7 @@
   }
 
   function followOrder(action) {
-    if (!action || ui.cameraHeld) return;
+    if (!action || ui.cameraHeld || state.engagement || action.type === "attack" && ui.battleResult) return;
     if (action.type === "move" || action.type === "attack") frameIds([action.fromId, action.toId]);
     if ((action.type === "escort" || action.type === "reopen") && state && state.lanes) {
       const lane = state.lanes.filter(function (item) { return item.id === action.laneId; })[0];
@@ -762,6 +819,7 @@
   }
 
   function draw() {
+    if (state) syncJourneys();
     if (state && ui.seenActive !== state.activeCountryId) {
       const previous = ui.seenActive;
       ui.seenActive = state.activeCountryId;
@@ -770,12 +828,24 @@
       ui.highlightType = "";
       if (previous && !ui.cameraHeld && !state.engagement && !Array.isArray(ui.frameOnDraw)) ui.frameOnDraw = "turn";
     }
-    if (state && state.engagement && !ui.cameraHeld) {
-      const battleKey = state.engagement.fromId + ">" + state.engagement.toId;
-      if (ui.battleFrame !== battleKey) {
-        ui.battleFrame = battleKey;
-        ui.frameOnDraw = state.engagement.toId;
+    if (state && state.engagement !== ui.openBattle) {
+      ui.openBattle = state.engagement;
+      ui.battlePlans = {};
+      ui.rollGuard = "";
+      if (state.engagement) {
+        ui.openedManual = true;
+        ui.mapMenu = false;
+        ui.inspectOpen = false;
+        ui.battleResult = null;
+        ui.frameOnDraw = "battle";
       }
+    }
+    if (state?.combat?.status === "done" && state.combat.toId && state.combat.seq !== ui.lastBattleSeq) {
+      ui.lastBattleSeq = state.combat.seq;
+      const automatic = ui.fullAuto || state.countries[state.activeCountryId]?.control==="ai" && !ui.openedManual;
+      ui.battleResult = automatic ? null : state.combat.seq;
+      if (!automatic) ui.frameOnDraw = "battle";
+      ui.openedManual = false;
     }
     if (state && state.engagement && state.engagement.pending) {
       const token = state.engagement.round + ":" + state.engagement.pending.side + ":" + state.engagement.pending.must;
@@ -789,14 +859,26 @@
     }
     const saved = capture();
     const presentation = state ? state.presentation : ui.setup.presentation;
-    const mode = presentation === "anime" ? "anime" : "board";
+    const mode = ["anime","admiralty"].includes(presentation) ? presentation : "board";
     document.body.dataset.presentation = mode;
+    document.body.dataset.palette = renderApi.paletteId(ui.display);
     const existing = document.getElementById("world-map");
-    const held = existing && state && ui.screen === "game" && existing.getAttribute("data-presentation") === mode ? existing : null;
+    const existingSurface = document.getElementById("table-surface");
+    const held = existing && existingSurface?.dataset.session === String(session) && state && ui.screen === "game" && existing.getAttribute("data-presentation") === mode ? existing : null;
     if (held) held.remove();
     const app = document.getElementById("app");
     try {
-      app.innerHTML = state && ui.screen === "game" ? renderApi.game(state, ui) : renderApi.setup(ui);
+      if (state && ui.screen === "game") {
+        const surface = existingSurface;
+        // Preserve the actual composer DOM, including focus and IME composition, through AI ticks.
+        if (surface && surface.dataset.session === String(session)) {
+          surface.innerHTML = renderApi.game(state, ui, true);
+          refreshFeed();
+        } else {
+          app.innerHTML = renderApi.game(state, ui);
+          document.getElementById("table-surface").dataset.session = String(session);
+        }
+      } else app.innerHTML = renderApi.setup(ui);
       const slot = document.getElementById("map-slot");
       if (slot && state && ui.screen === "game") {
         if (held) slot.appendChild(held);
@@ -807,7 +889,8 @@
         if (ui.frameOnDraw) {
           const intent = ui.frameOnDraw;
           ui.frameOnDraw = null;
-          if (intent === "turn") frameTurn();
+          if (intent === "battle") frameBattle();
+          else if (intent === "turn") frameTurn();
           else frameIds(Array.isArray(intent) ? intent : [intent]);
         }
       }
@@ -820,8 +903,50 @@
     syncLoops();
   }
 
+  function refreshFeed() {
+    const list = document.getElementById("move-history");
+    const entries = renderApi.moveEntries(state, ui);
+    if (list.previousEntries !== entries) {
+      const offset = list.scrollTop;
+      const oldHeight = list.scrollHeight;
+      list.innerHTML = entries;
+      list.previousEntries = entries;
+      list.scrollTop = offset > 2 ? Math.max(0, offset + list.scrollHeight - oldHeight) : 0;
+    }
+    const status = document.querySelector(".dispatch .move-line");
+    const latest = state.log?.[state.log.length-1]?.text || "";
+    const summary = ui.notice || ui.aiPreview?.text || (list.closest(".dispatch").dataset.size === "small" ? latest : "");
+    if (status.textContent !== summary) status.textContent = summary;
+    status.title = summary;
+    const seat = document.getElementById("chat-seat");
+    const field = document.getElementById("table-message");
+    if (seat.dataset.turn !== state.activeCountryId && !field.value && document.activeElement !== seat && document.activeElement !== field) {
+      if (state.countries[state.activeCountryId]?.control === "human") seat.value = state.activeCountryId;
+      seat.dataset.turn = state.activeCountryId;
+    }
+  }
+
+  function submitChat(event) {
+    if (event.target.id !== "table-compose") return;
+    event.preventDefault();
+    const field = document.getElementById("table-message");
+    const speaker = document.getElementById("chat-seat").value;
+    const text = field.value.trim().slice(0,240);
+    const seat = renderApi.chatSeats(state).find(function (s) { return s.id === speaker; });
+    if (!text || !seat) return;
+    state.tableChat = (state.tableChat || []).slice(-79);
+    state.tableChat.push({ name: seat.name, text: text });
+    const history = document.getElementById("chat-history");
+    history.innerHTML = renderApi.chatEntries(state);
+    history.scrollTop = 0;
+    field.value = "";
+    field.focus({ preventScroll: true });
+    autosave();
+    refreshFeed();
+  }
+
   function autosave() {
-    if (!state) return;
+    if (!state || state.practice) return;
     const result = rules.storage.save(state);
     if (!result.ok) ui.notice = result.reason;
   }
@@ -841,6 +966,12 @@
     halt();
     state = next;
     ui.screen = "game";
+    ui.tablePanel = null;
+    ui.openBattle = null;
+    ui.openedManual = false;
+    ui.battleResult = null;
+    ui.lastBattleSeq = state.combat?.seq;
+    ui.mapMenu = false;
     ui.modal = null;
     ui.notice = "";
     ui.hideSeq = 0;
@@ -851,7 +982,6 @@
     ui.cameraHeld = false;
     ui.map = { x: 0, y: 0, k: 1 };
     ui.aiPreview = null;
-    ui.traffic = [];
     ui.frameOnDraw = state.board && state.board.frame && state.board.frame.length ? state.board.frame.slice() : ui.selectedId;
     const actor = renderApi.actingId(state, ui);
     if (actor) {
@@ -909,12 +1039,13 @@
       if (result.ok) {
         ui.hideSeq = 0;
         followed = action;
-        if (!opts.stage) noteTraffic(action);
+
       }
     }
     autosave();
     draw();
     if (followed) followOrder(followed);
+    if (!state.engagement && state.countries[state.activeCountryId]?.control === "ai") pumpAi();
     return result;
   }
 
@@ -951,97 +1082,110 @@
     ui.notice = "";
   }
 
-  function noteTraffic(action) {
-    if (!action || (action.type !== "move" && action.type !== "attack") || !action.fromId || !action.toId) return;
-    ui.traffic = (ui.traffic || []).concat([{
-      type: action.type,
-      fromId: action.fromId,
-      toId: action.toId,
-      countryId: action.countryId,
-      selection: action.selection
-    }]).slice(-6);
+  function syncJourneys() {
+    const trips = rules.recentJourneys(state).filter(t => t.seq > ui.lastJourney);
+    if (!trips.length) return;
+    ui.lastJourney = trips.at(-1).seq;
+    if (!mapSvgEl() || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const start = performance.now();
+    ui.flights = ui.flights.filter(f=>f.end > start);
+    trips.filter(t=>!ui.routesFor || t.countryId===ui.routesFor).slice(-12).forEach((t,i) => {
+      const points = renderApi.routePoints(t.steps,state);
+      if (points.length<2) return;
+      const begin = start + i*110;
+      ui.flights.push({...t,points,begin,end:begin+1050});
+    });
+    const token = session;
+    if (ui.animating === token || !mapSvgEl()) return;
+    ui.animating = token;
+    function tick(now) {
+      if (token !== session || !state) return;
+      ui.flights = ui.flights.filter(f=>f.end > now);
+      const svg = mapSvgEl();
+      if (svg?.dataset.layer === "political") window.FLPieces?.sync(svg,state,ui,!!ui.flights.length);
+      if (ui.flights.length) requestAnimationFrame(tick);
+      else ui.animating = null;
+    }
+    requestAnimationFrame(tick);
   }
 
-  function previewLine(action) {
-    if (!action) return "Passes.";
-    if (action.type === "endTurn") return action.blurb || "Ends the turn.";
-    if (action.type === "advancePhase") return "Advances the phase.";
-    if (action.blurb && action.type !== "move" && action.type !== "attack") return action.blurb;
-    if (renderApi.orderLabel) return renderApi.orderLabel(state, action);
-    return action.type;
+  function stopAuto(message) {
+    ui.fullAuto = null;
+    ui.aiPreview = null;
+    ui.notice = message;
+    clearTimeout(aiHandle);
+    pumping = false;
   }
 
   function pumpAi() {
-    if (!state || state.mode !== "turn" || ui.screen !== "game") return;
+    if (!state || state.engagement || state.mode !== "turn" || ui.screen !== "game" || pumping) return;
     if (state.winner && !state.winner.continued) return;
-    const active = state.countries[state.activeCountryId];
-    if (!active || active.control !== "ai") return;
-    const humanWaiting = Object.keys(state.countries).some(function (id) {
-      const country = state.countries[id];
-      return country.control === "human" && !country.eliminated;
-    });
-    if (!humanWaiting || pumping) return;
-    pumping = true;
+    const current = state.countries[state.activeCountryId];
+    const auto = ui.fullAuto;
+    if (!current || (auto ? auto.id !== current.id || current.control !== "human" : current.control !== "ai")) return;
+    if (!Object.values(state.countries).some(c=>c.control==="human" && !c.eliminated)) return;
     const token = session;
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    aiHandle = setTimeout(function () {
-      if (token !== session || !state) { pumping = false; return; }
-      const current = state.countries[state.activeCountryId];
-      if (!current || current.control !== "ai") { pumping = false; ui.aiPreview = null; return; }
-      const offer = rules.eventOffers(state)[0];
-      let action = null;
-      if (offer && offer.actor === current.id) {
-        const choice = rules.chooseEventChoice(state, current.id, offer);
-        if (choice) {
-          action = {
-            type: "eventChoice",
-            countryId: current.id,
-            eventId: offer.id,
-            choiceId: choice.id,
-            blurb: current.name + " chooses " + choice.label + "."
-          };
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    pumping = true;
+    aiHandle = setTimeout(function step(){
+      if (token !== session || !state || auto !== ui.fullAuto) return;
+      pumping = false;
+      if (state.activeCountryId !== current.id || state.engagement || (state.winner && !state.winner.continued)) return;
+      const id = current.id;
+      const queued = auto && state.orderQueue?.length;
+      const original = queued ? state.orderQueue.shift() : null;
+      let action = original;
+      if (!action && !auto) {
+        const offer = rules.eventOffers(state)[0];
+        if (offer?.actor === id) {
+          const choice = rules.chooseEventChoice(state,id,offer);
+          if (choice) action={type:"eventChoice",countryId:id,eventId:offer.id,choiceId:choice.id};
         }
       }
       if (!action) {
-        const profile = ai.consult(state, current.id, rng);
-        action = ai.chooseAction(state, current.id, profile);
+        action = ai.chooseAction(state,id,auto ? current.doctrine || "defensive" : ai.consult(state,id,rng));
+        // A delegated turn never initiates a new war or changes allegiance on its own.
+        if (auto && ["openHostilities","allegiance"].includes(action?.type))
+          action = ai.proposals(state,id,current.doctrine).find(p=>!["openHostilities","allegiance"].includes(p.action.type))?.action;
       }
-      ui.aiPreview = { countryId: current.id, action: action, text: current.name + " is choosing. " + previewLine(action) };
-      if (action && (action.type === "move" || action.type === "attack") && action.fromId && action.toId) {
-        ui.frameOnDraw = [action.fromId, action.toId];
-      }
-      draw();
-      aiHandle = setTimeout(function () {
-        if (token !== session || !state) { pumping = false; ui.aiPreview = null; return; }
-        const still = state.countries[state.activeCountryId];
-        ui.aiPreview = null;
-        if (!still || still.control !== "ai" || still.id !== current.id) { pumping = false; draw(); return; }
-        let followed = null;
-        if (!action || action.type === "endTurn") {
-          if (action && action.blurb) rules.pushLog(state, { kind: "ai", text: action.blurb });
-          rules.advanceTurn(state);
-        } else {
-          const result = rules.applyAction(state, action, rng, { fromAi: true });
-          if (!result.ok) {
-            rules.pushLog(state, { kind: "ai", text: current.name + " stands down. " + result.reason });
-            rules.advanceTurn(state);
-          } else {
-            followed = action;
-            noteTraffic(action);
-          }
+      if (!action || action.type === "endTurn") action={type:"advancePhase",countryId:id};
+      if (action.type === "attack") action={...action,autoResolve:true};
+      const opts={fromAi:true,interactive:true};
+      let result=rules.applyAction(state,action,rng,opts);
+      if (!result.ok) {
+        if (auto) {
+          if (queued) state.orderQueue.unshift(original);
+          stopAuto("Full Auto paused. " + result.reason);
+          autosave(); draw(); return;
         }
-        ui.hideSeq = 0;
-        autosave();
-        draw();
-        if (followed) followOrder(followed);
-        pumping = false;
+        rules.pushLog(state,{kind:"ai",text:current.name+" stands down. "+result.reason});
+        result=rules.applyAction(state,{type:"advancePhase",countryId:id},rng,opts);
+        if (!result.ok) {ui.notice=result.reason;draw();return;}
+      }
+      const handoff = state.activeCountryId !== id || action.type === "advancePhase" && state.phase === "purchase";
+      if (auto && (handoff || state.engagement || state.winner && !state.winner.continued)) {
+        const message = current.name + (state.engagement ? " · Full Auto paused for the defending player." : " · Full Auto complete.");
+        stopAuto(message);
+        rules.pushLog(state,{kind:"system",text:message,countryId:id});
+      }
+      ui.hideSeq=0;
+      const moved = ["move","attack"].includes(action.type);
+      if (moved && !ui.cameraHeld && !state.engagement) ui.frameOnDraw=[action.fromId,action.toId];
+      const silent = action.type==="advancePhase" && !handoff && !state.winner && !state.engagement;
+      if (!silent) {autosave();draw();}
+      if (state.engagement || state.winner && !state.winner.continued) return;
+      pumping = true;
+      aiHandle=setTimeout(()=>{
+        if (token!==session) return;
+        pumping=false;
         pumpAi();
-      }, reduced ? 0 : 1100);
-    }, reduced ? 0 : 900);
+      },reduced || silent ? 0 : moved ? 1220 : handoff ? 90 : 165);
+    },auto && !auto.started ? 350 : 0);
+    if (auto) auto.started=true;
   }
 
   function tickClock() {
-    if (!state || state.mode !== "turn" || !state.settings.clockEnabled) return;
+    if (!state || state.engagement || state.mode !== "turn" || !state.settings.clockEnabled) return;
     const active = state.countries[state.activeCountryId];
     if (!active || active.control !== "human" || active.inactive) return;
     if (state.clock && state.clock.deadline) {
@@ -1058,6 +1202,7 @@
       return;
     }
     if (state.clock && state.clock.remaining <= 0) {
+      if (ui.fullAuto) stopAuto("Clock expired.");
       rules.applyClockExpiry(state, rng, function (current, id) {
         const doctrine = (current.countries[id] && current.countries[id].doctrine) || "defensive";
         return ai.chooseAction(current, id, doctrine);
@@ -1090,10 +1235,10 @@
   }
 
   function tickTimeline() {
-    if (!state || !state.timeline.playing) return;
+    if (!state || state.engagement || !state.timeline.playing) return;
     rules.advanceTimeline(state, rng, function (current, id) {
       return ai.chooseAction(current, id, ai.consult(current, id, rng));
-    });
+    }, true);
     ui.hideSeq = 0;
     autosave();
     draw();
@@ -1137,8 +1282,10 @@
       draw();
       return;
     }
+    if (event.target.closest("#table-compose, .dispatch-log")) return;
     const node = event.target.closest("[data-act]");
     if (!node) {
+      if (event.target.closest(".dispatch, .map-menu, .inspect-hud, .battle-overlay, .zoom-bar")) return;
       const territoryId = territoryIdAt(event.clientX, event.clientY);
       if (territoryId && state && ui.screen === "game") {
         openInspect(territoryId);
@@ -1152,6 +1299,109 @@
       return;
     }
     const act = node.dataset.act;
+    if (act === "close-modal" && ui.modal==="colours") {
+      ui.modal=null;draw();document.querySelector(".colour-open")?.focus();return;
+    }
+    if (act === "colours") {
+      ui.modal="colours"; draw();
+      document.querySelector(".palette-choice[aria-pressed=true]")?.focus();
+      return;
+    }
+    if (act === "palette" || act === "reset-ink") {
+      ui.display.palette=renderApi.paletteId({palette:node.dataset.value});
+      if (act==="reset-ink" && state) {
+        for (const key of Object.keys(ui.display.colours || {}))
+          if (key.startsWith(state.eraId+"/")) delete ui.display.colours[key];
+      }
+      saveDisplay();draw();
+      document.querySelector(".palette-choice[aria-pressed=true]")?.focus();
+      return;
+    }
+    if (act === "stop-auto" && ui.fullAuto) {
+      stopAuto("Full Auto stopped. Completed orders stand.");
+      autosave(); draw(); return;
+    }
+    if (ui.fullAuto && !["feed-page","feed-size","zoom","atlas","focus-battle","close-battle","close-modal"].includes(act)) return;
+    if (act === "full-auto" && state?.mode === "turn" && rules.canActAs(state,state.activeCountryId).ok) {
+      if (state.engagement && (state.engagement.countryId !== state.activeCountryId ||
+          state.countries[state.engagement.defenderId].control === "human")) return;
+      const id=state.activeCountryId;
+      clearTimeout(aiHandle); pumping=false;
+      ui.fullAuto={id};
+      ui.notice="Full Auto · "+state.countries[id].name+" · "+rules.doctrineName(state.countries[id].doctrine || "defensive");
+      if (state.engagement) {
+        const result=rules.applyAction(state,{type:"autoResolve",countryId:id},rng);
+        if (!result.ok || state.engagement || state.winner && !state.winner.continued)
+          stopAuto(result.reason || "Full Auto finished at the battle.");
+        autosave();
+      }
+      draw();pumpAi();return;
+    }
+    if (act === "feed-page" || act === "feed-size") {
+      const bar = node.closest(".dispatch");
+      let size = bar.dataset.size;
+      if (act === "feed-page") {
+        bar.dataset.page = node.dataset.page;
+        if (size === "small") size = "compact";
+        bar.querySelectorAll('[data-act="feed-page"]').forEach(function (button) {
+          button.setAttribute("aria-pressed", String(button === node));
+        });
+      } else size = size === node.dataset.size ? "compact" : node.dataset.size;
+      bar.dataset.size = size;
+      refreshFeed();
+      bar.querySelector('button[data-size="large"]').textContent = size === "large" ? "Compact" : "Expand";
+      const small = bar.querySelector('button[data-size="small"]');
+      small.textContent = size === "small" ? "+" : "−";
+      small.setAttribute("aria-label", size === "small" ? "Restore activity" : "Minimise activity");
+      applyMapView();
+      if (node.dataset.page === "chat") document.getElementById("table-message").focus({ preventScroll: true });
+      if (node.dataset.page === "moves") {
+        const moves = document.getElementById("move-history");
+        moves.scrollTop = 0;
+        moves.focus({ preventScroll: true });
+      }
+      return;
+    }
+    if (act === "focus-battle") { frameBattle(); return; }
+    if (act === "close-battle") { ui.battleResult = null; draw(); return; }
+    if (act === "auto-stage" && state) {
+      const suggestion = ai.stageSuggested(state);
+      ui.notice = suggestion.ok ? "Auto staged · " + renderApi.orderLabel(state,suggestion.action) : suggestion.reason;
+      if (suggestion.ok) {
+        const a = suggestion.action;
+        if (a.fromId) ui.frameOnDraw = [a.fromId,a.toId];
+        autosave();
+      }
+      draw();
+      const panel = document.querySelector(".board-scroll");
+      if (panel) panel.scrollTop = 0;
+      return;
+    }
+    if (act === "auto-round" && state?.engagement) {
+      const e = state.engagement;
+      const id = state.countries[e.countryId].control === "human" ? e.countryId : e.defenderId;
+      ui.battlePlans = {};
+      issue({type:"autoRound",countryId:id});
+      return;
+    }
+    if (act === "atlas" && state) {
+      ui.display.layer = node.dataset.layer;
+      ui.mapMenu = false;
+      saveDisplay();
+      draw();
+      const tab = document.querySelector('.atlas-tools [aria-pressed="true"]');
+      if (tab) tab.focus({ preventScroll: true });
+      return;
+    }
+    if (act === "table-panel") {
+      ui.tablePanel = node.dataset.panel;
+      document.querySelector(".stage").dataset.view = ui.tablePanel;
+      document.querySelectorAll(".table-tabs button").forEach(function (button) {
+        button.setAttribute("aria-pressed", String(button === node));
+      });
+      applyMapView();
+      return;
+    }
     if (act === "era") setEra(node.dataset.era);
     else if (act === "library") {
       setEra(node.dataset.era);
@@ -1174,11 +1424,14 @@
       if (role === "strategist" && !ui.setup.allowStrategists) return;
       ui.setup.role = role;
     } else if (act === "presentation") {
-      if (node.dataset.value) ui.setup.presentation = node.dataset.value === "anime" ? "anime" : "board";
+      if (node.dataset.value) ui.setup.presentation = node.dataset.value;
       else if (state) {
         state.presentation = state.presentation === "anime" ? "board" : "anime";
         autosave();
       }
+    } else if (act === "practice") {
+      adopt(rules.practiceBattle());
+      return;
     } else if (act === "start") {
       try {
         adopt(rules.startCampaign(buildSetup()));
@@ -1209,7 +1462,7 @@
       ui.modal = null;
       ui.notice = "";
     } else if (act === "save" && state) {
-      const stored = rules.storage.save(state);
+      const stored = state.practice ? {ok:false,reason:"Practice copy downloaded. Your browser save is unchanged."} : rules.storage.save(state);
       download(state);
       ui.notice = stored.ok ? "Saved in this browser, and a JSON copy was downloaded." : stored.reason;
     } else if (act === "select" && state) {
@@ -1253,6 +1506,7 @@
       ui.hideSeq = Math.max(state.combat && state.combat.seq || 0, state.diplomacy && state.diplomacy.seq || 0);
     } else if (act === "pause" && state) state.timeline.playing = false;
     else if (act === "play" && state) {
+      if (state.engagement) return;
       if (state.winner && !state.winner.continued) ui.notice = "Continue this era, or start the next one, before the timeline runs.";
       else state.timeline.playing = true;
     } else if (act === "speed" && state) {
@@ -1356,7 +1610,9 @@
       if (ui.rollGuard === key || engagement.rolling) return;
       ui.rollGuard = key;
       if (node && node.disabled !== undefined) node.disabled = true;
-      issue({ type: "rollBattle", countryId: engagement.countryId });
+      const plans = ui.battlePlans || {};
+      ui.battlePlans = {};
+      issue({ type: "rollBattle", countryId: engagement.countryId, plans:plans });
       const after = state.engagement;
       ui.rollGuard = after ? after.fromId + ":" + after.toId + ":" + after.round + ":" + after.status : key;
       window.setTimeout(function () {
@@ -1372,7 +1628,7 @@
       issue({ type: "autoResolve", countryId: state.engagement.countryId });
       return;
     } else if (act === "commit" && state) {
-      (state.orderQueue || []).forEach(noteTraffic);
+
       const committed = rules.commitQueue(state, rng);
       ui.notice = committed.notes && committed.notes[0] ? committed.notes[0] : "";
       ui.hideSeq = 0;
@@ -1427,14 +1683,6 @@
       }
     } else if (act === "map-menu") {
       ui.mapMenu = !ui.mapMenu;
-    } else if (act === "local-note") {
-      const input = document.getElementById("local-note");
-      const text = input && input.value.trim();
-      if (text) {
-        ui.localNotes = ui.localNotes || [];
-        ui.localNotes.push(text.slice(0, 240));
-        input.value = "";
-      }
     } else if (act === "feed-tab") {
       const tab = node.dataset.tab;
       ui.feedTab = ui.feedTab === tab ? "" : tab;
@@ -1486,7 +1734,7 @@
       ui.strategyFor = actor.id + ":" + state.round;
       ui.strategyDrop = {};
       ui.dock = "strategy";
-      ui.notice = actor.name + " will use " + rules.doctrineName(choice) + " if the clock hands this turn to AI.";
+      ui.notice = actor.name + " will use " + rules.doctrineName(choice) + " for Full Auto and clock takeover.";
     } else if (act === "stage-proposal" && state) {
       const actor = state.countries[state.activeCountryId];
       const intent = actor && actor.doctrine ? actor.doctrine : "defensive";
@@ -1602,6 +1850,46 @@
       return;
     }
     if (!field) return;
+    if (field === "battle-plan" && state?.engagement) {
+      ui.battlePlans[event.target.dataset.side] = event.target.value;
+      return;
+    }
+    if (field === "routes-for" && state) {
+      ui.routesFor=event.target.value;
+      const latest=rules.recentJourneys(state).filter(t=>t.countryId===ui.routesFor).at(-1);
+      if (latest) {
+        ui.frameOnDraw=[latest.fromId,latest.toId];
+        ui.lastJourney=latest.seq-1;
+        ui.flights=[];
+      }
+      draw();return;
+    }
+    if (field === "country-ink" && state) {
+      const id=event.target.dataset.country;
+      if (!state.countries[id] || !/^#[0-9a-f]{6}$/i.test(event.target.value)) return;
+      ui.display.colours ||= {};
+      ui.display.colours[state.eraId+"/"+id]=event.target.value;
+      const scroll=document.querySelector(".colour-sheet")?.scrollTop;
+      saveDisplay();draw();
+      const panel=document.querySelector(".colour-sheet");
+      if (panel) panel.scrollTop=scroll||0;
+      return;
+    }
+    if (field === "theme" && state) {
+      state.presentation = event.target.value;
+      autosave();
+      draw();
+      return;
+    }
+    if (field === "find-theatre" && state) {
+      const id = event.target.value;
+      event.target.value = "";
+      if (id && state.territories[id]) {
+        ui.cameraHeld = true;
+        frameIds([id]);
+      }
+      return;
+    }
     if (field === "player") ui.setup.playerCountryId = event.target.value;
     else if (field === "control") ui.setup.countryControl[event.target.dataset.country] = event.target.value;
     else if (field === "doctrine") {
@@ -1661,6 +1949,15 @@
   }
 
   function onKey(event) {
+    if (event.target.closest?.(".dispatch")) return;
+    if (event.key === "Escape" && ui.modal==="colours") {
+      ui.modal=null;draw();document.querySelector(".colour-open")?.focus();return;
+    }
+    if (event.key === "Escape" && ui.mapMenu && !ui.modal) {
+      ui.mapMenu = false;
+      draw();
+      return;
+    }
     if (event.key === "Escape" && ui.inspectOpen) {
       ui.inspectOpen = false;
       ui.inspectSiteId = "";
@@ -1710,7 +2007,12 @@
     try {
       const raw = JSON.parse(localStorage.getItem(DISPLAY_KEY) || "null");
       if (!raw || typeof raw !== "object") return;
+      ui.display.palette = renderApi.paletteId(raw);
+      ui.display.colours = Object.fromEntries(Object.entries(raw.colours||{}).filter(([k,v])=>/^\d{4}\/[a-z0-9-]+$/i.test(k) && /^#[0-9a-f]{6}$/i.test(v)));
       ui.display.pieces = raw.pieces === "many" ? "many" : "single";
+      ui.display.layer = ["strength","supply","production"].includes(raw.layer) ? raw.layer : "political";
+      ui.display.rail = raw.rail !== false;
+      ui.display.allLanes = !!raw.allLanes;
       ui.display.names = raw.names !== false;
       ui.display.lanes = raw.lanes !== false;
       ui.display.grid = raw.grid !== false;
@@ -1718,7 +2020,7 @@
       ui.display.camera = raw.camera !== false;
       if (typeof raw.tilt === "number") ui.display.tilt = raw.tilt >= 0.9 ? 1.38 : 0.22;
     } catch (error) {
-      ui.display = { pieces: "single", names: true, lanes: true, grid: true, sites: true, camera: true, tilt: 0.22 };
+      ui.display = { layer: "political", rail: true, allLanes: false, pieces: "single", names: true, lanes: true, grid: true, sites: true, camera: true, tilt: 0.22 };
     }
   }
 
@@ -1779,6 +2081,7 @@
     loadDisplay();
     const app = document.getElementById("app");
     app.addEventListener("click", onClick);
+    app.addEventListener("submit", submitChat);
     app.addEventListener("toggle", function (event) {
       const node = event.target;
       if (!node || !node.dataset || !node.dataset.fold) return;
@@ -1802,7 +2105,7 @@
     });
     document.addEventListener("pointerdown", function (event) {
       const handle = event.target && event.target.closest && event.target.closest("[data-drag]");
-      if (!handle || !app.contains(handle) || event.button !== 0 || handle.disabled) return;
+      if (ui.fullAuto || !handle || !app.contains(handle) || event.button !== 0 || handle.disabled) return;
       pieceDrag = {
         id: event.pointerId,
         from: handle.getAttribute("data-from") || "",

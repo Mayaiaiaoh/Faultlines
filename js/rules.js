@@ -1154,7 +1154,7 @@
       version: VERSION,
       id: "fl-" + Date.now().toString(36),
       mode: setup.mode === "timeline" ? "timeline" : "turn",
-      presentation: setup.presentation === "anime" ? "anime" : "board",
+      presentation: ["anime","admiralty"].includes(setup.presentation) ? setup.presentation : "board",
       eraId: era.id,
       eraName: era.name,
       year: openingYear(era, setup),
@@ -1388,6 +1388,7 @@
 
   function legalAction(state, action) {
     if (!action || !action.type) return { ok: false, reason: "That order is empty." };
+    if (action.type === "autoRound") return battleOrderLegal(state, action);
     if (state.engagement && action.type !== "casualties" && action.type !== "continueBattle" && action.type !== "retreat" && action.type !== "autoResolve" && action.type !== "rollBattle") {
       const where = state.territories[state.engagement.toId];
       return { ok: false, reason: "A battle is still open in " + (where ? where.name : "the field") + "." };
@@ -1902,6 +1903,10 @@
       attackModifiers: engagement.attackModifiers || 0,
       defenceModifiers: engagement.defenceModifiers || 0,
       modifierNotes: engagement.modifierNotes || [],
+      toId: engagement.toId, fromId: engagement.fromId,
+      faultline: !!engagement.faultline,
+      support: (engagement.support || []).slice(),
+      history: (engagement.history || []).slice(),
       attackersLeft: units.addTo({}, engagement.attackers),
       defendersLeft: units.addTo({}, engagement.defenders),
       attackerLoss: engagement.attackerLoss || {},
@@ -1924,6 +1929,7 @@
   }
 
   function closeBattle(state) {
+    if (state.engagement?.clockPaused && state.clock) state.clock.deadline = Date.now() + state.clock.remaining * 1000;
     state.engagement = null;
     if (state.mode === "timeline") state.phase = "simulation";
     else if (state.afterBattle && PHASES.indexOf(state.afterBattle) !== -1) state.phase = state.afterBattle;
@@ -1937,7 +1943,7 @@
     const defender = state.countries[engagement.defenderId];
     syncDefenders(state, engagement);
     units.deriveTerritory(state.territories[engagement.fromId]);
-    const lostNote = (units.countOf(engagement.attackerLoss) ? " " + attacker.name + " loses " + stackText(engagement.attackerLoss) + "." : "") +
+    let lostNote = (units.countOf(engagement.attackerLoss) ? " " + attacker.name + " loses " + stackText(engagement.attackerLoss) + "." : "") +
       (units.countOf(engagement.defenderLoss) ? " " + defender.name + " loses " + stackText(engagement.defenderLoss) + "." : "");
     if (!units.countOf(engagement.attackers)) {
       engagement.outcome = "defender";
@@ -1984,6 +1990,10 @@
       publishBattle(state, summary);
       closeBattle(state);
       return;
+    }
+    if (!engagement.faultline) {
+      engagement.faultline = true;
+      pushLog(state, {kind:"battle", text:"A Faultline has formed in " + to.name + ". Both sides can now call for support."});
     }
     engagement.outcome = "round";
     engagement.status = "decision";
@@ -2033,8 +2043,91 @@
     finishRound(state);
   }
 
+  // Build the choices from live board state. A selection is only charged on a roll.
+  function battleChoices(state, side) {
+    const e = state.engagement;
+    if (!e || !["attacker","defender"].includes(side) || !["awaitRoll","decision"].includes(e.status)) return [];
+    const owner = state.countries[sideOwner(e,side)];
+    const options = [{id:"hold", label:"Hold · no cost"}];
+    if (!owner || owner.inactive || owner.eliminated || owner.control === "dormant") return options;
+    if (spendable(state,owner).industry >= 2) {
+      options.push({id:"press", label:"Press · +1 to own hit thresholds · 2 industry", cost:2});
+      options.push({id:"guard", label:"Guard · −1 to enemy hit thresholds · 2 industry", cost:2});
+    }
+    if (e.round < 1 || e.status !== "decision" || state.board?.kind?.[e.toId] === "sea") return options;
+    neighboursOf(e.toId,state).forEach(function (id) {
+      const t = state.territories[id];
+      if (!t || id === e.toId || t.ownerId !== owner.id || !inSupply(state,id) || seaLink(state,id,e.toId)) return;
+      if (state.board?.kind?.[id] === "sea" || (state.orderQueue || []).some(a => a.fromId === id)) return;
+      const ready = readyUnits(state,t);
+      if (domainCounts(t.units).land < 2) return;
+      Object.keys(ready).forEach(function (unitId) {
+        const spec = units.byId[unitId];
+        if (!spec || spec.domain !== "land" || !canTravel(state,id,e.toId,unitId,{[unitId]:1},friendlyOwner(state,owner.id)).ok) return;
+        options.push({id:"join:"+id+":"+unitId, fromId:id, unitId:unitId,
+          label:"Bring 1 " + spec.name + " from " + t.name + " · " + (domainCounts(t.units).land-1) + " stay"});
+      });
+    });
+    return options;
+  }
+
+  function chooseBattlePlan(state,side,auto) {
+    const e = state.engagement;
+    const choices = battleChoices(state,side);
+    const owner = state.countries[sideOwner(e,side)];
+    if (!owner || owner.inactive || !choices.length) return "hold";
+    const own = units.countOf(sideBag(e,side));
+    const enemy = units.countOf(sideBag(e,side === "attacker" ? "defender" : "attacker"));
+    const help = choices.find(c => c.fromId);
+    if (help && (own <= enemy || owner.doctrine === "offensive")) return help.id;
+    // Automated human rounds never spend the player's treasury.
+    if (auto || e.round === 0 || own > enemy || owner.industry < 4) return "hold";
+    const tactic = owner.doctrine === "defensive" ? "guard" : "press";
+    return choices.some(c => c.id === tactic) ? tactic : "hold";
+  }
+
+  function prepareRound(state,action) {
+    const e = state.engagement;
+    const mods = {attacker:0,defender:0,notes:[]};
+    ["attacker","defender"].forEach(function (side) {
+      const owner = state.countries[sideOwner(e,side)];
+      const ai = owner.control === "ai";
+      const id = ai ? (action?.useProvidedRolls ? "hold" : chooseBattlePlan(state,side,false)) :
+        action?.type === "autoRound" ? chooseBattlePlan(state,side,true) : action?.plans?.[side];
+      if (!id || id === "hold") return;
+      const choice = battleChoices(state,side).find(c => c.id === id);
+      if (!choice) return;
+      let note;
+      if (choice.fromId) {
+        const source = state.territories[choice.fromId];
+        const one = {[choice.unitId]:1};
+        recordJourney(state,{type:"support",countryId:owner.id,fromId:source.id,toId:e.toId,selection:one},true);
+        source.units = units.subtractFrom(source.units,one);
+        units.deriveTerritory(source);
+        if (side === "defender") {
+          e.defenders = units.addTo(e.defenders,one);
+          syncDefenders(state,e);
+        } else e.attackers = units.addTo(e.attackers,one);
+        e.support = e.support || [];
+        e.support.push({side:side, round:e.round+1, fromId:source.id, unitId:choice.unitId});
+        note = owner.name + " draws 1 " + units.byId[choice.unitId].name + " from " + source.name;
+      } else {
+        owner.industry -= choice.cost;
+        const other = side === "attacker" ? "defender" : "attacker";
+        if (id === "press") mods[side] += 1;
+        else mods[other] -= 1;
+        note = owner.name + (id === "press" ? " presses (+1)" : " guards (opponent −1)") + " for 2 industry";
+        noteLedger(state,owner.id,{kind:"battle",delta:-2,text:note});
+      }
+      mods.notes.push(note);
+      pushLog(state,{kind:"battle",countryId:owner.id,text:state.territories[e.toId].name + " · Round " + (e.round+1) + ". " + note + "."});
+    });
+    return mods;
+  }
+
   function playRound(state, action, rng) {
     const engagement = state.engagement;
+    const mods = prepareRound(state,action);
     engagement.round += 1;
     engagement.attackerLoss = {};
     engagement.defenderLoss = {};
@@ -2045,6 +2138,9 @@
       attackRolls: action && action.attackRolls,
       defenceRolls: action && action.defenceRolls
     });
+    input.attackModifiers += mods.attacker;
+    input.defenceModifiers += mods.defender;
+    input.modifierNotes.push(...mods.notes);
     input.attackers = units.addTo({}, engagement.attackers);
     input.defenders = units.addTo({}, engagement.defenders);
     const resolved = resolveCombat(input, rng);
@@ -2055,6 +2151,9 @@
     engagement.attackModifiers = resolved.attackModifiers;
     engagement.defenceModifiers = resolved.defenceModifiers;
     engagement.modifierNotes = resolved.modifierNotes;
+    engagement.history = (engagement.history || []).slice(-39);
+    engagement.history.push({round:engagement.round, attackHits:resolved.attackHits, defenceHits:resolved.defenceHits,
+      orders:mods.notes, attackCount:units.countOf(engagement.attackers), defenceCount:units.countOf(engagement.defenders)});
     engagement.casualtyQueue = [];
     if (resolved.attackHits > 0 && units.countOf(engagement.defenders)) engagement.casualtyQueue.push("defender");
     if (resolved.defenceHits > 0 && units.countOf(engagement.attackers)) engagement.casualtyQueue.push("attacker");
@@ -2064,6 +2163,7 @@
   function finishRetreat(state, toId) {
     const engagement = state.engagement;
     const dest = state.territories[toId];
+    recordJourney(state,{type:"retreat",countryId:engagement.countryId,fromId:engagement.toId,toId,selection:engagement.attackers},true);
     dest.units = units.addTo(dest.units, engagement.attackers);
     rememberMoved(state, toId, engagement.attackers);
     units.deriveTerritory(dest);
@@ -2132,6 +2232,11 @@
     const engagement = state.engagement;
     if (!engagement) return { ok: false, reason: "No battle is open." };
     if (state.seats && state.seats.role === "spectator") return { ok: false, reason: "Spectators watch. They cannot direct a battle." };
+    if (action.type === "autoRound") {
+      const participant = ["attacker","defender"].some(side => sideOwner(engagement,side) === action.countryId && humanChooses(state,engagement,side));
+      return participant && !engagement.rolling && ["awaitRoll","decision","casualties"].includes(engagement.status)
+        ? {ok:true} : {ok:false, reason:"Only a participating player can delegate a round."};
+    }
     if (action.type === "casualties") {
       if (engagement.status !== "casualties" || !engagement.pending) return { ok: false, reason: "No casualty choice is waiting." };
       if (action.countryId !== sideOwner(engagement, engagement.pending.side)) return { ok: false, reason: "That country does not choose these casualties." };
@@ -2143,6 +2248,14 @@
     if (action.countryId !== engagement.countryId) return { ok: false, reason: "Only the attacker can continue, retreat, or auto-resolve." };
     if (action.type === "autoResolve") return { ok: true };
     if (action.type === "rollBattle" || action.type === "continueBattle") {
+      if (action.plans) {
+        for (const side of Object.keys(action.plans)) {
+          if (!["attacker","defender"].includes(side) || !humanChooses(state,engagement,side) ||
+              !battleChoices(state,side).some(c => c.id === action.plans[side])) {
+            return {ok:false, reason:"That battle order is unavailable. Check supply, available industry and the units left behind."};
+          }
+        }
+      }
       if (engagement.rolling) return { ok: false, reason: "That roll is already being resolved." };
       if (engagement.status !== "awaitRoll" && engagement.status !== "decision") {
         return { ok: false, reason: "Resolve the casualties before the next roll." };
@@ -2167,6 +2280,7 @@
     const attacker = state.countries[action.countryId];
     const defender = state.countries[to.ownerId];
     const selection = cleanSelection(action.selection);
+    recordJourney(state,action);
     from.units = units.subtractFrom(from.units, selection);
     units.deriveTerritory(from);
     from.damaged = true;
@@ -2192,7 +2306,13 @@
       outcome: null
     };
     state.phase = "battle";
-    if (holdForHumanRoll(state, action, opts)) {
+    const defend = opts?.interactive && opts.fromAi && defender.control === "human" && !defender.inactive && state.seats.role === "player";
+    if (defend) state.engagement.manual = true;
+    if (defend || holdForHumanRoll(state, action, opts)) {
+      if (state.mode === "turn" && state.settings.clockEnabled && attacker.control === "human" && state.clock) {
+        state.engagement.clockPaused = true;
+        state.clock.deadline = null;
+      }
       state.engagement.status = "awaitRoll";
       announceAwait(state);
       return;
@@ -2560,10 +2680,47 @@
     pushLog(state, { kind: "system", text: (actor ? actor.name : "The turn") + " advances to " + phaseLabel(state.phase) + "." });
   }
 
+  // Record only executed journeys, outside the save and the simulation state.
+  const journeys = new WeakMap();
+  function recentJourneys(state) { return journeys.get(state) || []; }
+  function recordJourney(state, action, direct) {
+    const {countryId,fromId,toId,type,selection} = action;
+    const routes = new Map();
+    for (const [id,n] of Object.entries(selection || {})) {
+      if (!units.byId[id] || n < 1) continue;
+      const path = direct ? null : canTravel(state,fromId,toId,id,selection).path;
+      const steps = path?.steps || [fromId,toId];
+      const key = steps.join(">");
+      if (!routes.has(key)) routes.set(key,{countryId,fromId,toId,type,steps,selection:{}});
+      routes.get(key).selection[id] = n;
+    }
+    const list = recentJourneys(state);
+    for (const route of routes.values()) {
+      route.seq = (list.at(-1)?.seq || 0) + 1;
+      list.push(route);
+    }
+    journeys.set(state,list.slice(-64));
+  }
+
   function applyAction(state, action, rng, opts) {
     opts = opts || {};
     const check = legalAction(state, action);
     if (!check.ok) return { ok: false, reason: check.reason, state: state };
+    if (action.type === "autoRound") {
+      const e = state.engagement;
+      const pending = e.pending;
+      e.manual = false;
+      if (pending) applyNextCasualty(state);
+      else {
+        // Automatically settle hits, then hand the next decision back to the table.
+        e.rollSource = "ai";
+        playRound(state,action,rng || makeRandomRng());
+      }
+      if (state.engagement) state.engagement.manual = true;
+      checkVictory(state);
+      syncUnits(state);
+      return {ok:true,state:state};
+    }
     if (!opts.fromAi && action.type !== "casualties" && action.type !== "continueBattle" && action.type !== "rollBattle" && action.type !== "retreat" && action.type !== "autoResolve") {
       const gate = canActAs(state, action.countryId || state.activeCountryId);
       if (!gate.ok) return { ok: false, reason: gate.reason, state: state };
@@ -2615,6 +2772,7 @@
       const from = state.territories[action.fromId];
       const to = state.territories[action.toId];
       const selection = cleanSelection(action.selection);
+      recordJourney(state,action);
       from.units = units.subtractFrom(from.units, selection);
       to.units = units.addTo(to.units, selection);
       if (state.board && state.board.kind && state.board.kind[to.id] === "sea" && to.ownerId === "open") to.ownerId = action.countryId;
@@ -2843,13 +3001,13 @@
     const counts = {};
     Object.keys(state.territories).forEach(function (id) {
       const owner = state.countries[state.territories[id].ownerId];
-      if (!owner) return;
+      if (!owner || owner.id === "open") return;
       counts[owner.factionId] = (counts[owner.factionId] || 0) + 1;
     });
     state.factions.forEach(function (faction) {
       if (state.winner) return;
       if ((counts[faction.id] || 0) >= 12) {
-        declareWinner(state, faction, faction.name + " controls " + counts[faction.id] + " of 16 territories.");
+        declareWinner(state, faction, faction.name + " controls " + counts[faction.id] + " of " + Object.keys(state.territories).length + " territories.");
       }
     });
     return state;
@@ -2904,7 +3062,8 @@
     return state;
   }
 
-  function advanceTimeline(state, rng, decide) {
+  function advanceTimeline(state, rng, decide, interactive) {
+    if (state.engagement) return state;
     if (state.winner && !state.winner.continued) return state;
     if (state.season === 0) ensureYearIncome(state);
     const aiIds = state.order.filter(function (id) {
@@ -2926,7 +3085,8 @@
     if (typeof decide === "function") {
       const action = decide(state, countryId);
       if (action && action.type !== "endTurn") {
-        const result = applyAction(state, action, rng || makeRandomRng(), { fromAi: true });
+        const result = applyAction(state, action, rng || makeRandomRng(), { fromAi: true, interactive: !!interactive });
+        if (state.engagement) state.timeline.playing = false;
         if (!result.ok) {
           pushLog(state, { kind: "ai", text: state.countries[countryId].name + " holds. " + result.reason });
         }
@@ -2953,6 +3113,7 @@
   function stageAction(state, action) {
     const gate = canActAs(state, action.countryId);
     if (!gate.ok) return gate;
+    if (state.engagement || action.type === "autoRound") return {ok:false,reason:"Use the battle panel directly."};
     if (action.type === "endTurn") return { ok: false, reason: "End the turn directly. It is not a staged order." };
     const check = legalAction(state, action);
     if (!check.ok) return check;
@@ -3478,6 +3639,7 @@
       countryControl: mapped.countryControl
     };
     const fresh = startCampaign(setup);
+    if (state.practice) fresh.practice = true;
     fresh.id = state.id;
     fresh.chronicle = chronicle;
     fresh.presentation = state.presentation;
@@ -3491,6 +3653,26 @@
     pushLog(fresh, { kind: "system", text: fresh.legacyNote });
     pushLog(fresh, { kind: "system", text: "Kept between eras: chronicle, seat, presentation, mode, and AI settings. Reset: countries, forces, allegiance, industry, and the year." });
     return { ok: true, state: fresh };
+  }
+
+  // A fictional, hotseat position. Script only the opening misses.
+  function practiceBattle() {
+    const state = startCampaign({eraId:"1914", playerCountryId:"germany", countryControl:{france:"human"},
+      mode:"turn", role:"player", presentation:"admiralty", clockEnabled:false});
+    state.practice = true;
+    state.phase = "combatMove";
+    Object.assign(state.territories.italy, {ownerId:"france",units:{infantry:4}});
+    Object.assign(state.territories.france, {defence:0,units:{infantry:3}});
+    state.territories.germany.units = {infantry:6};
+    syncUnits(state);
+    state.log = [];
+    const opening = {d6:()=>6};
+    for (const order of [{type:"attack",fromId:"germany",toId:"france",selection:{infantry:2}}, {type:"rollBattle"}]) {
+      const result = applyAction(state, {...order,countryId:"germany"}, opening);
+      if (!result.ok) throw new Error(result.reason);
+    }
+    pushLog(state,{kind:"system",text:"Fictional practice · Both sides missed in round one. Choose orders for both sides or try Auto. Browser autosave is off."});
+    return state;
   }
 
   function syncUnits(state) {
@@ -3536,6 +3718,11 @@
     if (!check.ok) return check;
     const incoming = data.version;
     if (!data.log) data.log = [];
+    if ("tableChat" in data) {
+      data.tableChat = Array.isArray(data.tableChat) ? data.tableChat.slice(-80).filter(function (m) {
+        return m && typeof m.name === "string" && typeof m.text === "string" && m.text.trim();
+      }).map(function (m) { return { name: m.name.slice(0,80), text: m.text.slice(0,240) }; }) : [];
+    }
     if (!data.orderQueue) data.orderQueue = [];
     if (!data.research) data.research = {};
     if (!data.spent) data.spent = {};
@@ -3608,6 +3795,7 @@
     CLOCK_URGENT: CLOCK_URGENT,
     CLOCK_DEFAULT: CLOCK_DEFAULT,
     startCampaign: startCampaign,
+    practiceBattle,
     startNextEra: startNextEra,
     applyAction: applyAction,
     legalAction: legalAction,
@@ -3635,6 +3823,7 @@
     nationalObjectives: nationalObjectives,
     objectivePayout: objectivePayout,
     totalForces: totalForces,
+    recentJourneys,
     canActAs: canActAs,
     leaveSeat: leaveSeat,
     rejoinSeat: rejoinSeat,
@@ -3646,6 +3835,7 @@
     planExpedition: planExpedition,
     eventOffers: eventOffers,
     chooseEventChoice: chooseEventChoice,
+    battleChoices: battleChoices,
     retreatOptions: retreatOptions,
     validateEra: validateEra,
     validateSave: validateSave,
