@@ -4,6 +4,18 @@ A browser grand-strategy board game. Choose from eight timeline campaigns or the
 
 There are no runtime dependencies. The rules live in plain JavaScript and do not import a game framework. Forces are original low-poly models drawn with WebGL on the flat map. Three.js is not used.
 
+## v80 playtest
+
+**Try a Faultline** starts a land battle. **English Channel · 1588** starts a naval battle. The camera arrives before the board opens. Close the result to return to your earlier view. Hide terrain makes extra space for dice. These are stylised theatre landscapes. The formation shows up to seven models per side and the roster gives the full numbers.
+
+A side can use its terrain order once for a free +1 to its hit threshold for one round. Open country, open sea and desert favour the attacker. Towns, ridges, woodland, islands and narrow waters favour the defender. In ridges, woods and narrow waters each side must wait a round between non-air reinforcements. Ships can reinforce at sea from a supplied adjacent port or fleet. Air support can join a land battle or a fleet with a carrier. A victorious fleet controls the sea zone. The 1588 and 1775 charts have separate sea zones.
+
+In turn campaigns the attacking human can hold one unresolved Faultline until their next turn. After a round with survivors on both sides, choose **Hold this Faultline until next turn** and confirm. Continue your current turn. Committed pieces stay engaged. The defender can move reinforcements in during their turn. One active pact partner facing the same rival can pay two industry for a one-round +1. The battle resumes before the attacker’s next purchase phase. A battle can be held once. The standalone Gettysburg scenario and timeline mode use continuous battles.
+
+The **Capital garrisons** option starts enabled for new campaigns from 1914 onward. It adds one infantry to each country’s own capital. Disable it in setup for the original starting balance. Imported saves retain their existing forces. Inf and Ter markers show infantry and tercio counts on the Political map when intelligence permits.
+
+Choose Colours to compare Rustic atlas, Parchment, Woodland and Copper. These are browser preferences shared by the campaign and both practice battles.
+
 ## Moving pieces together
 
 On the Political map during Combat movement or Non-combat movement, click pieces from the same territory to build a group. Each click adds one unit of that type. Click again after the maximum to clear that type. Drag any selected piece onto a highlighted destination to stage the group. The Player board also lets you set quantities and pick a destination. Resolve the order to carry it out.
@@ -14,13 +26,13 @@ Flagged bases appear with Sites enabled. When WebGL is unavailable, abbreviated 
 
 ## Colours
 
-New browsers start with Rustic atlas. Open Colours on the start screen or the game toolbar. All 17 palettes work with all three presentations. Rustic atlas and Vellum add paper grain, a compass and ink lettering. The ocean, borders and labels continue across the wraparound map. The palette is local to this browser. During a campaign, select a country swatch to override its colour for that era. Reset restores the default palette and clears overrides for the current era. Supply and production retain their own scales.
+New browsers start with Rustic atlas. Open Colours on the start screen or the game toolbar. All 20 palettes work with all three presentations. Rustic atlas and Vellum add paper grain, a compass and ink lettering. The ocean, borders and labels continue across the wraparound map. The palette is local to this browser. During a campaign, select a country swatch to override its colour for that era. Reset restores Rustic atlas and clears overrides for the current era. Supply and production retain their own scales.
 
 ## Admiralty and Faultlines
 
 Choose **Try a Faultline** to open a fictional two-player practice battle after a scripted first round. Pick orders for both sides. Save downloads a practice copy and leaves the browser campaign intact. Choose New to return to setup. The theme menu switches between Admiralty, Strategy board and 2D anime during play.
 
-A battle involving a local player brings the contested area into view and pauses the turn clock. Locate returns to the action after panning. Hold is free. Press and Guard each cost two industry for a single round. If both sides survive the opening round, a Faultline forms. Each side can then bring in one available land unit per round instead of a tactic. Its neighbouring territory must be owned, supplied, free of staged departures and able to retain a land unit. Retreat or resolution ends the Faultline.
+A battle involving a local player brings the contested area into view and pauses the turn clock. Locate returns to the action after panning. Hold is free. Press and Guard each cost two industry for a single round. If both sides survive the opening round, a Faultline forms. Each side can then bring in one eligible unit instead of a tactic. The neighbouring source must be owned, supplied and free of staged departures. Land units leave a garrison and ships leaving a sea zone leave a fleet behind. Retreat or resolution ends the Faultline.
 
 Auto stages a suggested order for review during a human turn. During battle, Auto handles one round or pending losses. It can call in reinforcements. Auto-resolve delegates the rest of the battle.
 

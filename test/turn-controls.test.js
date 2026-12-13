@@ -38,7 +38,7 @@ for (const blocked of [campaign({mode:"timeline"}),campaign({role:"observer"}),
   assert.ok(!rules.skipTurn(blocked, "britain").ok);
   assert.ok(!rules.restartClock(blocked, 120).ok);
 }
-assert.equal(new Set(render.paletteNames).size, 17);
+assert.equal(new Set(render.paletteNames).size, 20);
 const svg = render.mapSvg(campaign({presentation:"admiralty"}));
 assert.ok(svg.includes('class="ocean-fill" x="-'+geo.width+'" y="-400" width="'+3*geo.width+'"'));
 assert.ok(svg.indexOf('class="ocean-fill"') < svg.indexOf('id="world-body"'));

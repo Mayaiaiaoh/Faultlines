@@ -295,7 +295,8 @@
         const picked=info && selected===id ? ui.pick?.[group.id]|0 : 0;
         const status=picked && info.free ? "selected" : info?.status;
         const air=group.domain==="air", sea=group.domain==="sea";
-        const size=sea || air ? .84 : group.domain==="base" ? .86 : 1;
+        const troop=["infantry","tercio","line-infantry"].includes(group.id);
+        const size=troop ? 1.17 : sea || air ? .84 : group.domain==="base" ? .86 : 1;
         const w=modelPx*(sea || air ? 1.76 : 1.38);
         const h=modelPx*(air ? 1.60 : 1.34);
         const manyWide=group.shown>1;
@@ -321,8 +322,9 @@
         if (info && (info.staged || info.moved) && info.free) text=info.free+"/"+info.total;
         if (picked) text=picked+"✓";
         if (group.id==="base") text="Base";
-        if (reveal && (group.count>group.shown || picked || group.id==="base" || info && info.free && info.free<info.total)) {
-          tags.push({x:centerAt.x+w*.31,y:centerAt.y-h*.17,text});
+        if (troop) text=(group.id==="tercio"?"Ter":"Inf")+" "+text;
+        if (reveal && (troop || group.count>group.shown || picked || group.id==="base" || info && info.free && info.free<info.total)) {
+          tags.push({x:centerAt.x+w*.31,y:centerAt.y-h*.17,text,troop});
         }
         const spec=unitsApi().byId[group.id];
         if (!info) {
@@ -421,7 +423,7 @@
       slot.appendChild(layer);
     }
     layer.innerHTML = tags.map(function (tag) {
-      return '<span style="left:' + tag.x.toFixed(1) + "px;top:" + tag.y.toFixed(1) + 'px">' + tag.text + "</span>";
+      return '<span class="'+(tag.troop?"troop-count":"")+'" style="left:' + tag.x.toFixed(1) + "px;top:" + tag.y.toFixed(1) + 'px">' + tag.text + "</span>";
     }).join("");
   }
 

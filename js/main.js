@@ -80,9 +80,39 @@
   const MAP_MAX = 140;
 
   let replayTimer;
+  let battleView=null, arrival=null, cameraGoal=null;
+  // A redraw can replace the map window in flight. Reveal the current node only.
+  function showBattle() {
+    arrival=null;
+    const board=document.getElementById("battle-overlay");
+    if (!board) return;
+    board.classList.remove("approaching");
+    board.removeAttribute("inert");
+    board.classList.add("arrived");
+    paintBattle();
+    if (ui.replay) scheduleReplay();
+  }
+
+  function returnFromBattle() {
+    const saved=battleView;
+    battleView=null;
+    ui.battleResult=null;
+    ui.battleMini=false;
+    ui.frameOnDraw=null;
+    draw();
+    if (saved) {
+      ui.cameraHeld=saved.held;
+      animateCamera(saved.map);
+    }
+    if (state?.countries[state.activeCountryId]?.control==="ai") {
+      const token=session;
+      setTimeout(()=>{ if(token===session) pumpAi(); },saved && !motionReduced()?1650:0);
+    }
+  }
+
   function scheduleReplay() {
     clearTimeout(replayTimer);
-    if (!ui.replay || ui.replayPaused) return;
+    if (!ui.replay || ui.replayPaused || arrival) return;
     replayTimer=setTimeout(()=>{
       ui.replay.shift();
       if (!ui.replay.length) return endReplay();
@@ -96,9 +126,7 @@
     clearTimeout(replayTimer);
     ui.replay=null;
     ui.replayPaused=false;
-    ui.battleMini=false;
-    draw();
-    pumpAi();
+    returnFromBattle();
   }
 
   function observeAi(play) {
@@ -123,7 +151,7 @@
     const r=ui.boardBox||{};
     const width=Math.min(w,r.width||(ui.compactBattle?420:Math.min(616,Math.max(425,w*.56))));
     board.style.width=width+"px";
-    board.style.height=Math.min(h,r.height||(ui.compactBattle?320:535))+"px";
+    board.style.height=Math.min(h,r.height||(ui.compactBattle?360:730))+"px";
     board.style.left=Math.max(7,Math.min(w-width+7,r.x??w-width+7))+"px";
     board.style.top=Math.max(7,Math.min(h-board.offsetHeight+7,r.y??7))+"px";
   }
@@ -151,6 +179,7 @@
   }
 
   function halt() {
+    arrival=null; battleView=null;stopCamera();
     clearTimeout(replayTimer);
     ui.replay=null;
     ui.battleMini=false;
@@ -706,6 +735,9 @@
   function stopCamera() {
     if (cameraFrame) cancelAnimationFrame(cameraFrame);
     cameraFrame = 0;
+    ui.cameraFlying=false;
+    cameraGoal=null;
+    if (arrival) showBattle();
   }
 
   function easeInOut(t) {
@@ -774,9 +806,18 @@
     };
   }
 
-  function animateCamera(target) {
+  function animateCamera(target,opening=false) {
     if (!target) return;
     stopCamera();
+    if (opening) {
+      arrival=true;
+      clearTimeout(replayTimer);
+    }
+    cameraGoal={...target};
+    function arrived() {
+      cameraGoal=null;
+      if (opening) showBattle();
+    }
     const geo = window.FLGeo;
     const saved = { x: ui.map.x, y: ui.map.y, k: ui.map.k };
     ui.map.x = target.x;
@@ -802,6 +843,7 @@
       ui.map.y = target.y;
       ui.map.k = target.k;
       applyMapView();
+      arrived();
       return;
     }
     const duration = Math.max(900, Math.min(1600, 780 + Math.hypot(dx, dy) * 0.35));
@@ -824,6 +866,7 @@
         ui.cameraFlying = false;
         cameraFrame = 0;
         applyMapView();
+        arrived();
       }
     }
     cameraFrame = requestAnimationFrame(tick);
@@ -895,34 +938,46 @@
         node.getContext("2d").drawImage(casting(id,!!node.closest(".defender")),0,0);
     }
     const item=state.engagement||ui.replay?.[0]||state.combat;
+    const scene=board.querySelector(".landscape canvas");
+    if (scene) window.FLBattleScene.paint(scene,state,item,casting);
     const rolls=item?.attackRolls?.length?item.attackRolls:item?.defenceRolls;
     const tray=board.querySelector(".dice-tray");
-    if (tray && rolls?.length && rolls!==lastThrow) {
-      tray.classList.add("toss");
+    const fresh=rolls?.length && rolls!==lastThrow && (lastThrow || !state.practice);
+    if (tray && (fresh || item.pending)) {
+      if (fresh) tray.classList.add("toss");
       const region=tray.parentElement;
+      const header=region.querySelector(".front-title").offsetHeight+8;
       const offset=tray.getBoundingClientRect().top-region.getBoundingClientRect().top;
-      if (offset+tray.offsetHeight>region.clientHeight)
-        region.scrollTop=Math.min(offset,offset+tray.offsetHeight-region.clientHeight+12);
+      const actions=region.querySelector("[data-act=casualties]")?.parentElement;
+      const end=(actions||tray).getBoundingClientRect().bottom-region.getBoundingClientRect().top;
+      // Keep losses reachable when changing the casualty count redraws the window.
+      const desired=Math.max(0,end-region.clientHeight+12);
+      region.scrollTop=item.pending && !fresh?desired:Math.max(0,Math.min(offset-header,desired));
     }
     lastThrow=rolls;
   }
 
-  function frameBattle() {
+  function frameBattle(opening=false) {
     const id = (state.engagement || ui.replay?.[0] || state.combat)?.toId;
     const frame = document.querySelector(".map-frame");
     const svg = mapSvgEl();
-    if (!id || !frame || !svg) return;
+    if (!id || !frame || !svg) return opening && showBattle();
     const target = frameTarget([id]);
-    if (!target) return;
+    if (!target) return opening && showBattle();
     const view = window.FLGeo.view;
     const scale = Math.min(frame.clientWidth / view.w,frame.clientHeight / view.h);
-    if (!scale) return;
+    if (!scale) return opening && showBattle();
     const zoom = target.k > 8 ? target.k : 4.1;
     const centerX = view.x + view.w/2, centerY = view.y + view.h/2;
-    const dx = frame.clientWidth >= 720 ? -Math.min(315,frame.clientWidth*.36) : 0;
+    const board=document.getElementById("battle-overlay");
+    let dx=0;
+    if (board && frame.clientWidth>=720 && !ui.battleMini) {
+      const left=board.offsetLeft, right=frame.clientWidth-left-board.offsetWidth;
+      dx=right>left ? (frame.clientWidth-right)/2 : (left-frame.clientWidth)/2;
+    }
     const dy = frame.clientWidth >= 720 ? 0 : -frame.clientHeight * 0.29;
     animateCamera({k:zoom, x:centerX - (centerX-target.x)*zoom/target.k + dx/scale,
-      y:centerY - (centerY-target.y)*zoom/target.k + dy/scale});
+      y:centerY - (centerY-target.y)*zoom/target.k + dy/scale},opening);
   }
 
   function frameTurn() {
@@ -942,7 +997,7 @@
   }
 
   function followOrder(action) {
-    if (!action || ui.cameraHeld || state.engagement || action.type === "attack" && ui.battleResult) return;
+    if (!action || ui.cameraHeld || state.engagement || ui.battleResult) return;
     if (action.type === "move" || action.type === "attack") frameIds([action.fromId, action.toId]);
     if ((action.type === "escort" || action.type === "reopen") && state && state.lanes) {
       const lane = state.lanes.filter(function (item) { return item.id === action.laneId; })[0];
@@ -952,6 +1007,10 @@
 
   function draw() {
     document.body.dataset.touch=ui.display.touch ? "on" : "off";
+    if (ui.battleResult && state?.activeCountryId!==ui.seenActive) {
+      ui.battleResult=null;
+      battleView=null;
+    }
     if (state?.awaitingSeat && ui.screen==="game") {
       const field=document.getElementById("table-message");
       const speaker=document.getElementById("chat-seat")?.value;
@@ -975,7 +1034,7 @@
       ui.inspectId = state.activeCountryId;
       ui.privacyAck = state.settings.passTable && state.countries[state.activeCountryId]?.control==="human" ? state.activeCountryId : "";
       ui.highlightType = "";
-      if (previous && !ui.cameraHeld && !state.engagement && !Array.isArray(ui.frameOnDraw)) ui.frameOnDraw = "turn";
+      if (previous && !ui.replay && !ui.cameraHeld && !state.engagement && !Array.isArray(ui.frameOnDraw)) ui.frameOnDraw = "turn";
     }
     if (state && state.engagement !== ui.openBattle) {
       ui.openBattle = state.engagement;
@@ -994,7 +1053,11 @@
       ui.lastBattleSeq = state.combat.seq;
       const automatic = ui.fullAuto || state.countries[state.activeCountryId]?.control==="ai" && !ui.openedManual;
       ui.battleResult = automatic ? null : state.combat.seq;
-      if (!automatic) ui.frameOnDraw = "battle";
+      if (!automatic && !battleView) ui.frameOnDraw = "battle";
+      if (automatic && !ui.replay && battleView) {
+        ui.frameOnDraw={returnTo:battleView.map};
+        battleView=null;
+      }
       ui.openedManual = false;
     }
     if (state && state.engagement && state.engagement.pending) {
@@ -1054,13 +1117,24 @@
         if (held) slot.appendChild(held);
         else slot.innerHTML = renderApi.mapSvg(state);
         renderApi.paintMap(slot.querySelector("#world-map"), state, ui);
-        paintBattle();
+        const overlay=document.getElementById("battle-overlay");
+        const fight=state.engagement||ui.replay?.[0]||state.combat;
+        const opening=overlay && ui.frameOnDraw==="battle" && battleView?.id!==fight.toId;
+        if (opening) {
+          battleView={id:fight.toId,map:battleView?.map||{...(cameraGoal||ui.map)},held:battleView?.held??ui.cameraHeld};
+        }
+        if (overlay && (opening || arrival)) {
+          overlay.classList.add("approaching");
+          overlay.setAttribute("inert","");
+          fitBoard(overlay);
+        } else paintBattle();
         bindMap(slot.parentNode);
         applyMapView();
         if (ui.frameOnDraw) {
           const intent = ui.frameOnDraw;
           ui.frameOnDraw = null;
-          if (intent === "battle") frameBattle();
+          if (intent === "battle") frameBattle(!!opening);
+          else if (intent.returnTo) animateCamera(intent.returnTo);
           else if (intent === "turn") frameTurn();
           else frameIds(Array.isArray(intent) ? intent : [intent]);
         }
@@ -1150,6 +1224,7 @@
   function adopt(next) {
     halt();
     state = next;
+    lastThrow=null;
     ui.seenActive=null;
     ui.drafts={};
     ui.touchTarget="";
@@ -1185,6 +1260,7 @@
   function buildSetup() {
     const setup = ui.setup;
     return {
+      capitalGuard:setup.capitalGuard!==false,
       passTable:setup.passTable && Object.keys(setup.countryControl).some(id=>id!==setup.playerCountryId && setup.countryControl[id]==="human"),
       tableNames:setup.tableNames,
       eraId: setup.eraId,
@@ -1239,7 +1315,7 @@
     autosave();
     draw();
     if (followed) followOrder(followed);
-    if (!state.engagement && state.countries[state.activeCountryId]?.control === "ai") pumpAi();
+    if (!state.engagement && !ui.battleResult && state.countries[state.activeCountryId]?.control === "ai") pumpAi();
     return result;
   }
 
@@ -1535,6 +1611,7 @@
       ui.replayPaused=!ui.replayPaused;draw();scheduleReplay();return;
     }
     if (act==="skip-replay" && ui.replay) { endReplay();return; }
+    if (act==="landscape") {ui.hideTerrain=!ui.hideTerrain;draw();return;}
     if (act==="fold-battle") { ui.battleMini=!ui.battleMini;draw();return; }
     if (act==="size-battle") { ui.compactBattle=!ui.compactBattle;ui.boardBox=null;draw();return; }
     if (act==="concede" && state && !ui.fullAuto && rules.turnControl(state).ok) {
@@ -1593,7 +1670,7 @@
       return;
     }
     if (act === "palette" || act === "reset-ink") {
-      ui.display.palette=renderApi.paletteId({palette:node.dataset.value});
+      ui.display.palette=act==="reset-ink"?"rustic":renderApi.paletteId({palette:node.dataset.value});
       if (act==="reset-ink" && state) {
         for (const key of Object.keys(ui.display.colours || {}))
           if (key.startsWith(state.eraId+"/")) delete ui.display.colours[key];
@@ -1607,6 +1684,11 @@
       autosave(); draw(); return;
     }
     if (ui.fullAuto && !["feed-page","feed-size","zoom","atlas","focus-battle","close-battle","close-modal"].includes(act)) return;
+    if (act==="hold-front" && state && rules.holdFront(state)) {
+      autosave();returnFromBattle();return;
+    }
+    if (act==="locate-front" && state?.front) {frameIds([state.front.toId]);return;}
+    if (act==="aid-front" && state && rules.aidFront(state)) {autosave();draw();return;}
     if (act==="reset-time" && state) {
       const result=rules.restartClock(state,state.settings.clockSeconds);
       ui.notice=result.ok ? "Clock reset to "+clockLabel(state.clock.remaining)+". Next reset available on your next turn." : result.reason;
@@ -1672,7 +1754,7 @@
       return;
     }
     if (act === "focus-battle") { frameBattle(); return; }
-    if (act === "close-battle") { ui.battleResult = null; draw(); return; }
+    if (act === "close-battle") { returnFromBattle(); return; }
     if (act === "auto-stage" && state) {
       const suggestion = ai.stageSuggested(state);
       ui.notice = suggestion.ok ? "Auto staged · " + renderApi.orderLabel(state,suggestion.action) : suggestion.reason;
@@ -1738,6 +1820,8 @@
         state.presentation = state.presentation === "anime" ? "board" : "anime";
         autosave();
       }
+    } else if (act === "channel-practice") {
+      adopt(rules.channelPractice());
     } else if (act === "practice") {
       adopt(rules.practiceBattle());
       return;
@@ -2229,6 +2313,7 @@
       ui.setup.clockEnabled = true;
     }
     else if (field === "clock-rule") ui.setup.clockRule = event.target.value;
+    else if (field === "capital-guard") ui.setup.capitalGuard=event.target.checked;
     else if (field === "ai") ui.setup.aiEnabled = event.target.checked;
     else if (field === "clock") ui.setup.clockEnabled = event.target.checked;
     else if (field === "clock-restart") ui.clockChoice = Number(event.target.value) || 0;

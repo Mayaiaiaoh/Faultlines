@@ -127,7 +127,7 @@ const pref=JSON.parse(store.get("faultlines.display.v1"));
 assert.equal(render.countryInk(demo,demo.countries.germany,{display:pref}),"#aabbcc");
 assert.equal(render.paletteId({palette:"__proto__"}),"classic");
 click("reset-ink");
-assert.equal(document.body.dataset.palette,"classic");
+assert.equal(document.body.dataset.palette,"rustic");
 assert.deepEqual(JSON.parse(store.get("faultlines.display.v1")).colours,{});
 assert.equal(JSON.stringify(demo),untouched);
 assert.equal(store.get(rules.SAVE_KEY),campaignCopy);
