@@ -160,7 +160,7 @@
     const allowance = state.settings.clockSeconds || (rules.CLOCK_DEFAULT || 120);
     const used = !!state.clock.restarted;
     const active = state.countries[state.activeCountryId];
-    const human = active && active.control === "human" && !active.inactive;
+    const human = rules.turnControl(state).ok && !ui?.fullAuto;
     const choices = (rules.CLOCK_CHOICES || []).filter(function (choice) { return choice.seconds <= allowance; });
     if (!choices.some(function (choice) { return choice.seconds === allowance; })) {
       choices.push({ seconds: allowance, label: clockLabel(allowance) });
@@ -201,6 +201,18 @@
     fjord:["Fjord","#102844","#3089cc","#ec8432","#828da1","#39ab92","#c87aca"],
     lagoon:["Lagoon","#043b43","#05aa9c","#f17162","#9d9569","#9489ec","#e5af3a"],
     dusk:["Dusk","#251d43","#9883ee","#ed9857","#909bb0","#de6497","#40bece"],
+    rustic:["Rustic atlas","#886442","#71826b","#af5833","#ceb278","#548586","#9d745d"],
+    vellum:["Vellum","#736452","#a68151","#845649","#d3b57a","#82907b","#796584"],
+    indigo:["Indigo ink","#151e42","#5c86c8","#e0a046","#9392a9","#539288","#be749e"],
+    copper:["Copperplate","#302321","#50a598","#d97143","#ab9667","#8289ae","#b86d83"],
+    forest:["Pine forest","#102d26","#459969","#e5aa48","#93a580","#779cb0","#c46d62"],
+    arctic:["Polar night","#143345","#65c7ea","#e67e68","#a5afbd","#7c9ccc","#e6bd78"],
+    coral:["Coral reef","#083b50","#42c6c1","#ff776c","#e6c985","#9896dc","#83b269"],
+    sakura:["Cherry blossom","#382337","#d478a1","#80b49b","#d9b788","#8e94ce","#cf8359"],
+    ember:["Embers","#291712","#e05c30","#f6bd51","#8a8881","#588a97","#a371b6"],
+    violet:["Amethyst","#221433","#9766c9","#50c2ad","#b7a1a8","#e5899e","#ddb251"],
+    cobalt:["Blueprint","#0b2b61","#52baff","#ffda68","#8ea5c8","#a08bea","#ff9070"],
+    noir:["Silver screen","#17191c","#e4e7ed","#606875","#999da3","#bdb6a9","#7c7473"],
     signal:["High contrast","#0b1520","#0072b2","#e69f00","#797979","#009e73","#cc79a7"]
   };
   function paletteId(display) {
@@ -223,7 +235,9 @@
   function landFill(state, country, ui) {
     if (!country) return "#d9d3c6";
     const ink=countryInk(state,country,ui);
-    if (ink) return mix(ink,"#fff6df",paletteId(ui?.display)==="signal" ? .08 : .32);
+    const style=paletteId(ui?.display);
+    if (style==="rustic" || style==="vellum") return mix(ink,"#f5dba4",style==="rustic" ? .36 : .55);
+    if (ink) return mix(ink,"#fff6df",style==="signal" ? .08 : .32);
     return mix(fillFor(state,country,ui),state.presentation==="admiralty" ? "#f6e6bf" : "#f6f1e6",state.presentation==="admiralty" ? .69 : .58);
   }
   function chips(key) {
@@ -232,14 +246,24 @@
   function colourButton(ui) {
     return '<button class="btn-quiet colour-open" data-act="colours">'+chips(paletteId(ui.display))+'Colours</button>';
   }
+  function paletteChart(key) {
+    const [,water,a,b,c,d]=palettes[key];
+    return '<svg class="mini-chart" aria-hidden="true" viewBox="0 0 136 52" preserveAspectRatio="none">'+
+      '<rect width="136" height="52" fill="'+water+'"/><path d="M0 17H136M0 35H136M34 0V52M68 0V52M102 0V52" stroke="#fff" opacity=".16"/>'+
+      '<g stroke="#211c17" stroke-width=".65"><path fill="'+a+'" d="M0 0H57L51 9L41 10L38 17L29 16L25 23L14 21L10 29L0 25Z"/>'+
+      '<path fill="'+b+'" d="M57 0H96L94 10L80 15L75 23L62 17L48 24L38 17L41 10L51 9Z"/>'+
+      '<path fill="'+c+'" d="M96 0H136V27L117 23L110 30L96 19L85 24L75 23L80 15L94 10Z"/>'+
+      '<path fill="'+d+'" d="M29 52L41 44L54 46L63 35L79 37L92 32L107 41L122 37L136 44V52Z"/></g>'+
+      '<path d="M15 36Q43 29 82 30T124 34" stroke="#fff1c9" stroke-dasharray="3 3" fill="none"/><circle cx="15" cy="36" r="2.5" fill="#fff1c9"/></svg>';
+  }
   function colourSheet(ui,state) {
     const key=paletteId(ui.display);
-    const choices=Object.keys(palettes).map(id=>'<button class="palette-choice" data-act="palette" data-value="'+id+'" aria-pressed="'+(key===id)+'">'+chips(id)+palettes[id][0]+'</button>').join("");
+    const choices=Object.keys(palettes).map(id=>'<button class="palette-choice" data-act="palette" data-value="'+id+'" aria-pressed="'+(key===id)+'">'+paletteChart(id)+palettes[id][0]+'</button>').join("");
     const countries=state ? '<h3>Country colours</h3><p>Choose a swatch to override the palette for this era.</p><div class="ink-grid">'+state.order.filter(id=>id!=="open").map(id=>{
       const c=state.countries[id];
       return '<label><input type="color" data-field="country-ink" data-country="'+esc(id)+'" value="'+fillFor(state,c,ui)+'">'+esc(c.name)+'</label>';
     }).join("")+'</div>' : '<p>You can customise individual countries once the campaign begins.</p>';
-    return '<section class="modal colour-sheet" role="dialog" aria-label="Board colours"><div class="ink-head"><h2>Board colours</h2><button class="btn primary" data-act="close-modal">Done</button></div><p>Choose a palette for the political map, miniatures and routes. Your choices stay in this browser.</p><div class="palette-grid">'+choices+'</div>'+countries+'<button class="btn" data-act="reset-ink">Reset palette'+(state ? ' and this era’s overrides' : '')+'</button></section>';
+    return '<section class="modal colour-sheet" role="dialog" aria-label="Board colours"><div class="ink-head"><h2>Board colours</h2><button class="btn primary" data-act="close-modal">Done</button></div><p>Choose a map finish. Each palette colours the board, miniatures and routes in this browser.</p><div class="palette-grid">'+choices+'</div>'+countries+'<button class="btn" data-act="reset-ink">Reset palette'+(state ? ' and this era’s overrides' : '')+'</button></section>';
   }
 
   function campaignSvg(state) {
@@ -350,7 +374,10 @@
         lanes += '<line class="sea-lane" data-a="' + link[0] + '" data-b="' + link[1] + '" x1="' + a.x + '" y1="' + a.y + '" x2="' + nearestX(b.x,a.x) + '" y2="' + b.y + '"/>';
       });
     }
-    const oceans = geo.oceans.map(function (ocean) {
+    const oceans = geo.oceans.filter(function (ocean, index, oceans) {
+      // The repeating world already carries the Pacific label across the join.
+      return oceans.findIndex(other => other.name === ocean.name) === index;
+    }).map(function (ocean) {
       return '<g class="ocean-label" data-pin data-x="' + ocean.x + '" data-y="' + ocean.y + '"><text text-anchor="middle">' + esc(ocean.name) + "</text></g>";
     }).join("");
     const theatres = ids.map(function (id) {
@@ -383,11 +410,11 @@
       "</defs>" +
       '<defs><linearGradient id="ocean-depth" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#345767"/><stop offset=".46" stop-color="#183d53"/><stop offset="1" stop-color="#0b253a"/></linearGradient></defs>' +
       '<g id="world-camera">' +
+      (state.presentation === "admiralty" ? '<defs><radialGradient id="abyss"><stop stop-color="#1b5065"/><stop offset=".65" stop-color="#11334c"/><stop offset="1" stop-color="#071827"/></radialGradient><pattern id="tide" width="48" height="28" patternUnits="userSpaceOnUse"><path d="M2 6 q5 -4 10 0 t10 0 M26 20 q5 -4 10 0 t10 0" fill="none" stroke="#81c5d4" opacity=".13"/></pattern></defs>' : "") +
+      '<rect class="ocean-fill" x="-' + geo.width + '" y="-400" width="' + (3*geo.width) + '" height="3400"/>' +
+      (state.presentation === "admiralty" ? '<rect x="-' + geo.width + '" y="-400" width="' + (3*geo.width) + '" height="3400" fill="url(#tide)" pointer-events="none"/>' : "") +
       '<use class="world-copy" href="#world-body" transform="translate(-' + geo.width + ' 0)"/>' +
       '<g id="world-body">' +
-      (state.presentation === "admiralty" ? '<defs><radialGradient id="abyss"><stop stop-color="#1b5065"/><stop offset=".65" stop-color="#11334c"/><stop offset="1" stop-color="#071827"/></radialGradient><pattern id="tide" width="48" height="28" patternUnits="userSpaceOnUse"><path d="M2 6 q5 -4 10 0 t10 0 M26 20 q5 -4 10 0 t10 0" fill="none" stroke="#81c5d4" opacity=".13"/></pattern></defs>' : "") +
-      '<rect class="ocean-fill" x="0" y="-400" width="' + geo.width + '" height="3400"/>' +
-      (state.presentation === "admiralty" ? '<rect width="' + geo.width + '" height="3000" fill="url(#tide)" pointer-events="none"/>' : "") +
       '<path class="graticule" d="' + geo.graticule + '"/>' +
       oceans +
       (geo.polar ? '<path class="polar" d="' + geo.polar + '"/>' : "") +
@@ -946,7 +973,13 @@
     }
     const cells = atlasData(state, ui);
     const layerName = atlasMode(ui);
-    svg.setAttribute("data-layer", layerName);
+    // SVG <use> copies cannot match selectors outside the group they reference.
+    for (const group of [svg, svg.querySelector("#world-body"), svg.querySelector("#network")]) {
+      if (!group) continue;
+      group.setAttribute("data-layer", layerName);
+      group.setAttribute("data-presentation", state.presentation || "board");
+      group.setAttribute("data-palette", paletteId(ui.display));
+    }
     svg.querySelectorAll(".theatre-label").forEach(function (node) {
       const cell = cells[node.dataset.id];
       const old = node.querySelector(".atlas-counter");
@@ -1644,9 +1677,8 @@
   function moveSheet(state, ui, actor, selected) {
     const phase = rules.phaseOf(state);
     const ready = {};
-    const movedBag = (state.moved && state.moved[selected.id]) || {};
     Object.keys(selected.units || {}).forEach(function (id) {
-      const left = (selected.units[id] | 0) - (movedBag[id] | 0);
+      const left = rules.unitBalance(state,selected.id,id).free;
       if (left > 0) ready[id] = left;
     });
     const board = rules.destinations ? rules.destinations(state, selected.id) : { legal: [], blocked: [] };
@@ -2021,9 +2053,8 @@
     if (!actor) return fail("Waiting for the country on the clock.");
     if (!selected || selected.ownerId !== actor.id) return fail("Select one of your theatres on the map.");
     const ready = {};
-    const movedBag = (state.moved && state.moved[selected.id]) || {};
     Object.keys(selected.units || {}).forEach(function (id) {
-      const left = (selected.units[id] | 0) - (movedBag[id] | 0);
+      const left = rules.unitBalance(state,selected.id,id).free;
       if (left > 0) ready[id] = left;
     });
     const board = rules.destinations ? rules.destinations(state, selected.id) : { legal: [], blocked: [] };
@@ -2230,16 +2261,6 @@
     return body;
   }
 
-  function stagedCount(state, fromId, unitId) {
-    let n = 0;
-    (state.orderQueue || []).forEach(function (action) {
-      if (!action || action.fromId !== fromId || !action.selection) return;
-      if (action.type !== "move" && action.type !== "attack") return;
-      n += action.selection[unitId] | 0;
-    });
-    return n;
-  }
-
   function forceSheet(state, ui, country) {
     if (!country || country.eliminated) return "";
     const viewer = rules.viewerFor ? rules.viewerFor(state, ui) : null;
@@ -2256,7 +2277,7 @@
         const count = territory.units[unitId] | 0;
         if (count < 1) return;
         const spec = specById(unitId);
-        const staged = stagedCount(state, id, unitId);
+        const staged = rules.unitBalance(state,id,unitId).staged;
         const moved = movedBag[unitId] | 0;
         const free = Math.max(0, count - moved - staged);
         const key = id + ":" + unitId;
@@ -2765,13 +2786,17 @@
     const who = controlWord(active);
     const era = eras.ERAS[state.eraId];
     const rail = era && era.rails ? "Rail" : "No rail";
+    const orders=Object.values(ui.fieldStatus||{}).some(row=>Object.keys(row).length);
+    const ringKey=orders ? '<span class="ring-'+(rules.phaseOf(state)==="combatMove" ? 'attack">↗ Attack' : 'move">→ Move')+
+      '</span><span class="ring-support">+ Group</span><span class="ring-selected">✓ Selected</span>'+
+      '<span class="ring-staged">… Staged</span><span class="ring-moved">✓ Moved</span><span class="ring-blocked">– Blocked</span>' : "";
     const legend = {
       strength: '<span>Strength</span><span>≈ Estimate</span><span>◷ Last known</span><span>? Unknown</span>',
       supply: '<span class="supply-ok">✓ Supplied</span><span class="supply-cut">× Cut off</span><span>– Unheld</span>',
       production: '<span>Base production</span><span class="yield-key">0 &nbsp; 1 &nbsp; 2 &nbsp; 3 &nbsp; 4+</span><span>Before bonuses and losses</span>'
-    }[atlasMode(ui)];
+    }[atlasMode(ui)] || ringKey;
     return '<div class="map-status"><strong>' + esc((state.seasons[state.season] || "Spring") + " " + state.year) + "</strong><span>" + esc(active ? active.name : "") + "</span><span>" + who + "</span></div>" +
-      (state.presentation === "admiralty" ? chartRose() : "") +
+      (state.presentation === "admiralty" || ["rustic","vellum"].includes(paletteId(ui.display)) ? chartRose() : "") +
       '<div class="atlas-readout" hidden></div>' +
       (legend ? '<div class="map-legend" aria-label="Map legend">' + legend + "</div>" :
       '<div class="map-legend" aria-label="Map legend"><span><i class="swatch attack"></i>Attack</span><span><i class="swatch move"></i>Move</span><span><i class="swatch sea"></i>Sea</span><span><i class="swatch rail"></i>' + rail + "</span></div>") +
@@ -2829,18 +2854,31 @@
       '<button type="submit">Send</button></form></section></footer>';
   }
 
-  function clockPanel(state) {
-    if (!state.settings || !state.settings.clockEnabled || !state.clock || state.mode !== "turn") return "";
-    const active = state.countries[state.activeCountryId];
-    const running = active && active.control === "human" && !active.inactive && state.timeoutCountryId !== active.id;
-    if (!running) {
-      return '<div class="clock-panel idle" aria-label="No play clock"><span class="clock-kicker">Time</span><strong class="clock-digits">—</strong></div>';
-    }
-    const label = clockLabel(state.clock.remaining);
-    if (state.engagement?.clockPaused) return '<div class="clock-panel idle"><span>Paused</span><strong class="clock-digits">' + label + "</strong></div>";
-    const urgent = state.clock.remaining <= (rules.CLOCK_URGENT || 30) ? " urgent" : "";
-    return '<div class="clock-panel' + urgent + '" id="clock-panel" aria-label="Time left ' + esc(label) + '">' +
-      '<span class="clock-kicker">Time</span><strong class="clock-digits" data-clock-time>' + label + "</strong></div>";
+  function clockPanel(state,ui) {
+    if (state.mode!=="turn") return "";
+    const canPlay=!ui.fullAuto && rules.turnControl(state).ok;
+    const skip=canPlay ? '<button type="button" class="btn-quiet skip-turn" data-act="skip-turn" aria-haspopup="dialog" title="Skip the remainder of this turn">Skip turn</button>' : "";
+    if (!state.settings.clockEnabled || !state.clock) return skip;
+    const active=state.countries[state.activeCountryId];
+    const label=clockLabel(state.clock.remaining);
+    if (state.engagement?.clockPaused) return '<div class="clock-panel idle"><span>Paused</span><strong class="clock-digits">'+label+'</strong></div>';
+    if (active?.control!=="human" || active.inactive) return '<div class="clock-panel idle"><span class="clock-kicker">Time</span><strong class="clock-digits">—</strong></div>';
+    const used=state.clock.restarted;
+    const urgent=state.clock.remaining<=(rules.CLOCK_URGENT || 30) ? " urgent" : "";
+    const title=used ? "Reset used this turn" : "Reset to "+clockLabel(state.settings.clockSeconds)+" once this turn";
+    return '<div class="turn-tools"><button type="button" class="clock-panel'+urgent+'" id="clock-panel" data-act="reset-time" title="'+title+'" aria-label="'+title+' · '+label+'"'+
+      (!canPlay || used ? " disabled" : "")+'><span class="clock-kicker">'+(used?"Used":"Reset")+'</span><strong class="clock-digits" data-clock-time>'+label+
+      '</strong><span aria-hidden="true">'+(used?"✓":"↻")+'</span></button>'+skip+'</div>';
+  }
+
+  function skipSheet(state) {
+    const who=state.countries[state.activeCountryId];
+    const queue=state.orderQueue || [];
+    const reserves=unitsCount(state.purchased?.[who.id] || {});
+    return '<section class="modal skip-sheet" role="dialog" aria-modal="true" aria-labelledby="skip-title"><h2 id="skip-title">Skip the rest of this turn?</h2><p><strong>'+esc(who.name)+'</strong> will collect income and pass play. Completed actions will stand.</p>'+
+      (queue.length ? '<p class="skip-warning">These staged orders will be cancelled</p><ul>'+queue.map(order=>'<li>'+esc(orderLabel(state,order))+'</li>').join("")+'</ul>' : '')+
+      (reserves ? '<p>Paid reserves ('+reserves+') will be placed automatically where possible.</p>' : '')+
+      '<div class="row-actions"><button class="btn primary" data-act="close-modal">Keep playing</button><button class="btn skip-turn" data-act="confirm-skip" data-country="'+esc(who.id)+'">Skip turn</button></div></section>';
   }
 
   function game(state, ui, surfaceOnly) {
@@ -2867,7 +2905,7 @@
 
     const html =
       '<header class="topbar"><div class="brand">' + mark() + '<div class="brand-copy"><h1>FAULTLINES</h1><p>' + (state.practice ? "Practice · Autosave off" : anime ? "2D anime board" : state.presentation === "admiralty" ? "Admiralty" : "Strategy board") + "</p></div></div>" +
-      tabs + clockPanel(state) +
+      tabs + clockPanel(state,ui) +
       '<div class="top-actions utility" role="group" aria-label="Game controls">' +
       '<select class="theme-picker" data-field="theme" aria-label="Board theme">' +
       [["board","Strategy board"],["admiralty","Admiralty"],["anime","2D anime"]].map(pair => '<option value="' + pair[0] + '"' + (state.presentation === pair[0] ? " selected" : "") + '>' + pair[1] + '</option>').join("") + '</select>' +
@@ -3050,7 +3088,8 @@
   function modal(ui,state) {
     if (!ui.modal) return "";
     let inner = "";
-    if (ui.modal === "colours") inner = colourSheet(ui,state);
+    if (ui.modal === "skip" && state) inner = skipSheet(state);
+    else if (ui.modal === "colours") inner = colourSheet(ui,state);
     else if (ui.modal === "rules") inner = rulesHtml();
     else if (ui.modal === "online") inner = onlineHtml();
     else if (ui.modal === "load") {
@@ -3082,7 +3121,7 @@
     frame.style.setProperty("--front-y", top + "px");
   }
 
-  const api = { paletteId, countryInk, routePoints: routePoints, nearestX: nearestX, moveEntries: moveEntries, chatEntries: chatEntries, chatSeats: chatSeats, atlasData: atlasData, setup: setup, game: game, actingId: actingId, mapSvg: mapSvg, paintMap: paintMap, syncMapZoom: syncMapZoom, orderDraft: orderDraft, orderLabel: orderLabel, advise: advise, placeBattle: placeBattle, routeMarkup: routeMarkup };
+  const api = { paletteId, paletteNames:Object.keys(palettes), countryInk, routePoints: routePoints, nearestX: nearestX, moveEntries: moveEntries, chatEntries: chatEntries, chatSeats: chatSeats, atlasData: atlasData, setup: setup, game: game, actingId: actingId, mapSvg: mapSvg, paintMap: paintMap, syncMapZoom: syncMapZoom, orderDraft: orderDraft, orderLabel: orderLabel, advise: advise, placeBattle: placeBattle, routeMarkup: routeMarkup };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   g.FLRender = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

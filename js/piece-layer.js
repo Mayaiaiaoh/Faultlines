@@ -54,7 +54,8 @@
     "  if (vTint > 2.5) color = mix(vec3(0.055,0.09,0.12),uFaction,0.38);",
     "  else if (vTint > 1.5) color = mix(base,vec3(0.97,0.73,0.33),uGold);",
     "  else if (vTint < 0.5) color = mix(hull,vec3(0.96,0.86,0.65),uGold*0.55);",
-    "  color = color * (0.55 + 0.70*vLight) + vec3(1.0,0.89,0.60)*(vGlint*0.4+uSelect*0.26);",
+    "  if (vTint > 3.5) color = vec3(0.97,0.93,0.81);",
+    "  color = color * (0.58 + 0.66*vLight) + vec3(1.0,0.89,0.60)*(vGlint*0.32+uSelect*0.17);",
     "  gl_FragColor = vec4(color, uAlpha);",
     "}"
   ].join("\n");
@@ -85,7 +86,7 @@
     gl.attachShader(program, shader(gl.VERTEX_SHADER, VERT));
     gl.attachShader(program, shader(gl.FRAGMENT_SHADER, FRAG));
     gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return false;
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) { gl=null; return false; }
     gl.useProgram(program);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -194,7 +195,9 @@
     if (!svg || !state) return;
     const slot = svg.parentNode;
     if (!slot) return;
-    if (!boot(slot)) return;
+    const gpu=boot(slot);
+    const flags=[];
+    const links=[];
     const width = Math.max(1, slot.clientWidth);
     const height = Math.max(1, slot.clientHeight);
     const ratio = Math.min(g.devicePixelRatio || 1, 2);
@@ -206,10 +209,12 @@
     }
     canvas.style.width = width + "px";
     canvas.style.height = height + "px";
-    gl.viewport(0, 0, pixelWidth, pixelHeight);
-    gl.uniform1f(gl.getUniformLocation(program,"uGold"),state.presentation === "admiralty" ? 1 : 0);
-    gl.clearColor(0, 0, 0, 0);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    if (gpu) {
+      gl.viewport(0, 0, pixelWidth, pixelHeight);
+      gl.uniform1f(gl.getUniformLocation(program,"uGold"),state.presentation === "admiralty" ? 1 : 0);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    }
     const rules = g.FLRules;
     const viewer = rules.viewerFor ? rules.viewerFor(state, ui) : rules.viewerOf(state);
     const many = ui && ui.display && ui.display.pieces === "many";
@@ -224,9 +229,25 @@
       const wrapped = g.FLRender.nearestX(x, center);
       return {x: wrapped * matrix.a + matrix.e - rect.left, y: y * matrix.d + matrix.f - rect.top};
     }
-    const modelPx = Math.max(19, Math.min(48, 15 + pixelsPerUnit * 20));
+    const modelPx = Math.max(20, Math.min(59, 16 + pixelsPerUnit * 25));
     const scale = (modelPx / Math.max(width, 1)) * 2.4;
-    const spread = Math.min(72, (modelPx * 0.9) / Math.max(pixelsPerUnit, 0.05));
+    // Separate stacks in screen space. Geographic offsets alone collapse at low zoom.
+    const occupied=[];
+    function settle(point,w,h,awayFrom) {
+      const offsets=[[0,0],[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]];
+      if (awayFrom) {
+        const score=([dx,dy])=>dx*(point.x-awayFrom.x)+dy*(point.y-awayFrom.y);
+        offsets.splice(1,4,...offsets.slice(1,5).sort((a,b)=>score(b)-score(a)));
+      }
+      for(let i=0;i<=24;i++) {
+        const [dx,dy]=offsets[i] || [2.1*Math.cos(i*.393),2.1*Math.sin(i*.393)];
+        const x=point.x+dx*w*1.05, y=point.y+dy*h*1.05;
+        if (i<24 && occupied.some(b=>Math.abs(x-b.x)<(w+b.w)*.49 && Math.abs(y-b.y)<(h+b.h)*.49)) continue;
+        if (i && !motionOnly) links.push({x:point.x,y:point.y,dx:x-point.x,dy:y-point.y});
+        occupied.push({x,y,w,h});
+        return {x,y};
+      }
+    }
     const selected = ui && ui.selectedId;
     const highlight = ui && ui.highlightType;
     const tags = [];
@@ -243,7 +264,8 @@
       }
     }
     const pieceIds = state.board && state.board.ids ? state.board.ids : mapIds();
-    pieceIds.forEach(function (id) {
+    const first=id=>state.territories[id]?.ownerId===viewer ? 0 : 1;
+    [...pieceIds].sort((a,b)=>first(a)-first(b)).forEach(function (id) {
       const territory = state.territories[id];
       const owner = state.countries[territory.ownerId];
       if (!owner) return;
@@ -258,65 +280,77 @@
         if (group.id !== "submarine") return true;
         return report.status === "confirmed" || report.status === "shared" || report.status === "last-known";
       });
+      if (state.bases?.[id] && ui.display?.sites!==false && ["confirmed","shared"].includes(report?.status)) {
+        groups.push({id:"base",domain:"base",count:1,shown:1});
+      }
       if (!groups.length) return;
       const faction = rules.factionById(state, owner.factionId);
       const color = report && report.status === "last-known" ? [0.45, 0.43, 0.4] : hexToRgb(g.FLRender.countryInk(state,owner,ui) || (faction ? faction.color : "#888888"));
-      const spent = state.spent && state.spent[id];
-      const carried = groups.some(function (group) { return group.id === "carrier" && !group.estimated; });
-      const domainSlot = {};
-      groups.forEach(function (group, groupIndex) {
-        const slotN = domainSlot[group.domain] || 0;
-        domainSlot[group.domain] = slotN + 1;
-        let anchor = anchorOf(id, group.domain, state);
-        anchor = {
-          x: anchor.x + (slotN % 3) * spread * 0.72,
-          y: anchor.y + Math.floor(slotN / 3) * spread * 0.48
-        };
-        if (carried && (group.id === "fighter" || group.id === "bomber")) {
-          const sea = anchorOf(id, "sea", state);
-          anchor = { x: sea.x + 26, y: sea.y - 18 };
-        }
-        if (group.id === "submarine") {
-          const sea = anchorOf(id, "sea", state);
-          anchor = { x: sea.x - 22 - slotN * spread * 0.35, y: sea.y + 16 };
-        }
-        const slots = layout(group.shown);
-        slots.forEach(function (slotAt) {
-          const worldX = anchor.x + slotAt.col * spread;
-          const worldY = anchor.y + slotAt.row * spread;
-          const point = project(worldX, worldY);
-          if (!point || point.x < -2*modelPx || point.y < -2*modelPx || point.x > width+2*modelPx || point.y > height+2*modelPx) return;
-          const ndcX = (point.x / width) * 2 - 1;
-          const ndcY = 1 - (point.y / height) * 2;
-          const select = (selected === id ? 0.35 : 0) + (highlight && highlight === group.id ? 0.65 : 0);
-          const squash = territory.damaged ? 0.72 : 1;
-          const yaw = (spent === "attack" ? 0.5 : spent === "move" ? -0.35 : 0.2) + groupIndex * 0.15;
-          const alpha = group.id === "submarine" ? (group.ghost ? 0.34 : 0.72) : (group.ghost ? 0.45 : 0.96);
-          drawMesh(group.id, ndcX, ndcY, scale, tilt, yaw, color, select, squash, alpha);
+      groups.forEach(function (group) {
+        const anchor=anchorOf(id,group.domain==="base" ? "land" : group.domain,state);
+        if (!anchor) return;
+        const origin=project(anchor.x,anchor.y);
+        if (origin.x < -3*modelPx || origin.y < -3*modelPx || origin.x>width+3*modelPx || origin.y>height+3*modelPx) return;
+        const info=viewer===owner.id && report.status==="confirmed" && ui.fieldStatus?.[id]?.[group.id];
+        const picked=info && selected===id ? ui.pick?.[group.id]|0 : 0;
+        const status=picked && info.free ? "selected" : info?.status;
+        const air=group.domain==="air", sea=group.domain==="sea";
+        const size=sea || air ? .84 : group.domain==="base" ? .86 : 1;
+        const w=modelPx*(sea || air ? 1.76 : 1.38);
+        const h=modelPx*(air ? 1.60 : 1.34);
+        const manyWide=group.shown>1;
+        const coast=sea && anchorOf(id,"land",state);
+        const centerAt=settle({x:origin.x,y:origin.y-modelPx*.26},w*(manyWide?1.52:1),h,
+          coast ? project(coast.x,coast.y) : null);
+        const raised=air ? .13 : sea ? .15 : .30;
+        const yaw=air ? -.51 : sea ? -.27 : .32;
+        const angle=air ? Math.max(tilt,1.01) : sea ? Math.max(tilt,.55) : tilt;
+        if (!gpu) {
+          const name=unitsApi().byId[group.id]?.name || (group.id==="base" ? "Base" : "?");
+          flags.push({...centerAt,text:name.slice(0,3),color:color.map(c=>Math.round(c*255)).join(",")});
+        } else layout(group.shown).forEach(function (at) {
+          const x=centerAt.x+at.col*w*.65;
+          const y=centerAt.y+at.row*h*.54+modelPx*raised;
+          drawMesh(group.id,x*2/width-1,1-y*2/height,scale*size*(manyWide ? .69 : 1),angle,yaw,color,
+            picked ? .78 : selected===id || highlight===group.id ? .29 : 0,
+            territory.damaged ? .85 : 1,group.ghost ? .45 : 1);
         });
-        const revealCount = group.id !== "submarine" || report.status === "confirmed" || report.status === "shared";
-        if (revealCount && group.count > group.shown) {
-          const point = project(anchor.x, anchor.y);
-          if (point) tags.push({ x: point.x, y: point.y - modelPx * 0.85, text: (group.ghost ? "◷" : group.estimated ? "≈" : "×") + group.count });
+        const reveal=group.id!=="submarine" || ["confirmed","shared"].includes(report.status);
+        let text=group.ghost ? "◷" : group.estimated ? "≈" : "×";
+        text+=group.count;
+        if (info && (info.staged || info.moved) && info.free) text=info.free+"/"+info.total;
+        if (picked) text=picked+"✓";
+        if (group.id==="base") text="Base";
+        if (reveal && (group.count>group.shown || picked || group.id==="base" || info && info.free && info.free<info.total)) {
+          tags.push({x:centerAt.x+w*.31,y:centerAt.y-h*.17,text});
         }
-        const moved = state.moved && state.moved[id] ? (state.moved[id][group.id] | 0) : 0;
-        const left = group.count - moved;
-        const ownTurn = actor && viewer === actor.id && owner.id === actor.id && report.status === "confirmed";
-        if (ownTurn && left > 0 && (phase === "combatMove" || phase === "noncombat") && !group.estimated) {
-          const point = project(anchor.x, anchor.y);
-          if (point) {
-            const spec = unitsApi().byId[group.id];
-            handles.push({
-              x: point.x,
-              y: point.y,
-              from: id,
-              unit: group.id,
-              label: "Drag " + (spec ? spec.name : "unit") + " from " + territory.name
-            });
-          }
+        const spec=unitsApi().byId[group.id];
+        if (!info) {
+          const name=group.estimated ? "Estimated strength" : group.id==="base" ? "Base" : spec.name;
+          const label=[name,territory.name,owner.name,group.ghost ? "Last known" : "",reveal && group.id!=="base" ? "×"+group.count : ""].filter(Boolean).join(" · ");
+          handles.push({...centerAt,from:id,label,status:"identity",width:w*.81,height:h*.81});
+          return;
         }
+        const meanings={move:"Can move",attack:"Can attack",support:"Needs a group or transport",
+          staged:"Order staged",moved:"Already moved",blocked:"No legal destination this phase",selected:"Selected"};
+        const label=spec.name+" · "+territory.name+" · "+meanings[status]+" · "+info.free+" unassigned, "+
+          info.staged+" staged, "+info.moved+" moved"+(picked ? ", "+picked+" selected" : "");
+        handles.push({x:centerAt.x,y:centerAt.y,from:id,unit:group.id,label,status,
+          width:w*(manyWide?1.54:1),height:h*(manyWide?1.34:1)});
       });
     });
+    if (ui.display?.sites!==false && !state.board) {
+      for (const site of rules.sites.list) {
+        const held=state.sites?.[site.id];
+        const owner=state.countries[held?.ownerId];
+        if (!owner || held.install!=="base") continue;
+        const p=project(site.x,site.y);
+        const centerAt=settle({x:p.x,y:p.y-modelPx*.34},modelPx,modelPx);
+        const color=hexToRgb(g.FLRender.countryInk(state,owner,ui) || owner.accent || "#bfa46d");
+        if (gpu) drawMesh("base",centerAt.x*2/width-1,1-(centerAt.y+modelPx*.21)*2/height,scale*.67,tilt,.32,color,0,1,1);
+        else flags.push({...centerAt,text:"Base",color:color.map(c=>Math.round(c*255)).join(",")});
+      }
+    }
     if (phase === "mobilize" && actor && viewer === actor.id && actor.control === "human") {
       const bag = state.purchased && state.purchased[actor.id];
       const home = anchorOf(actor.capital, "land", state);
@@ -327,7 +361,7 @@
           if ((bag[unitId] | 0) < 1) return;
           const spec = unitsApi().byId[unitId];
           handles.push({
-            x: homePoint.x + slot * 18,
+            x: homePoint.x + slot * 29,
             y: homePoint.y + 16,
             from: actor.capital,
             unit: unitId,
@@ -340,7 +374,7 @@
     }
     // Project the same meshes over the verified legs, including the wrapped Pacific.
     // No simulation writes occur on animation frames.
-    if (ui?.flights?.length) {
+    if (gpu && ui?.flights?.length) {
       const now = performance.now();
       gl.clear(gl.DEPTH_BUFFER_BIT);
       for (const flight of ui.flights) {
@@ -361,6 +395,14 @@
       }
     }
     if (motionOnly) return;
+    let underlay=slot.querySelector?.(".piece-underlay");
+    if (!underlay) {
+      underlay=document.createElement("div");
+      underlay.className="piece-underlay";
+      slot.insertBefore(underlay,canvas);
+    }
+    underlay.innerHTML=links.map(l=>'<i style="left:'+l.x+'px;top:'+l.y+'px;width:'+Math.hypot(l.dx,l.dy)+'px;transform:rotate('+Math.atan2(l.dy,l.dx)+'rad)"></i>').join("")+
+      flags.map(f=>'<b style="left:'+f.x+'px;top:'+f.y+'px;border-color:rgb('+f.color+')">'+f.text+'</b>').join("");
     paintTags(slot, tags);
     paintHandles(slot, handles);
   }
@@ -393,9 +435,17 @@
       slot.appendChild(layer);
     }
     layer.innerHTML = handles.map(function (handle) {
-      return '<button type="button" class="piece-handle" data-from="' + handle.from + '" data-unit="' + handle.unit + '"' +
-        (handle.place ? ' data-place="1"' : "") +
-        ' style="left:' + handle.x.toFixed(1) + "px;top:" + handle.y.toFixed(1) + 'px" aria-label="' + handle.label.replace(/"/g, "") + '"></button>';
+      const status=handle.status || "place";
+      const symbol={move:"→",attack:"↗",support:"+",selected:"✓",staged:"…",moved:"✓",blocked:"–",place:"+"}[status];
+      const inert=["blocked","staged","moved"].includes(status);
+      const label=handle.label.replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;");
+      const style="left:"+handle.x.toFixed(1)+"px;top:"+handle.y.toFixed(1)+"px;width:"+(handle.width||25)+"px;height:"+(handle.height||25)+"px";
+      if (status==="identity") return '<span class="piece-identity" data-home="'+handle.from+'" role="img" style="'+style+'" title="'+label+'" aria-label="'+label+'"></span>';
+      const attrs=' data-home="'+handle.from+'" class="piece-ring ring-'+status+(inert ? "" : " piece-handle")+'" style="'+style+'" title="'+label+'" aria-label="'+label+'"';
+      const badge='<b aria-hidden="true">'+symbol+'</b>';
+      if (inert) return '<span role="img"'+attrs+'>'+badge+'</span>';
+      return '<button type="button"'+attrs+' data-from="'+handle.from+'" data-unit="'+handle.unit+'"'+
+        (handle.place ? ' data-place="1"' : "")+'>'+badge+'</button>';
     }).join("");
   }
 

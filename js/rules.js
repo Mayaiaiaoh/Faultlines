@@ -669,6 +669,8 @@
     if (!state || !state.settings || !state.settings.clockEnabled || state.mode !== "turn") {
       return { ok: false, reason: "The play clock is not running." };
     }
+    const gate = turnControl(state);
+    if (!gate.ok) return gate;
     const active = state.countries[state.activeCountryId];
     if (!active || active.control !== "human" || active.inactive) {
       return { ok: false, reason: "Only the player on the clock can restart it." };
@@ -3110,6 +3112,68 @@
     return state;
   }
 
+  function unitBalance(state, fromId, id) {
+    const total=state.territories[fromId]?.units?.[id]|0;
+    const moved=state.moved?.[fromId]?.[id]|0;
+    let staged=0;
+    for (const action of state.orderQueue || []) {
+      if (action.fromId===fromId && ["move","attack"].includes(action.type)) staged+=action.selection?.[id]|0;
+    }
+    return {total,moved,staged,free:Math.max(0,total-moved-staged)};
+  }
+
+  // Both the ring and the drop target use the same validated order, including lift.
+  function fieldOrders(state,fromId,pick,board) {
+    const result={};
+    const countryId=state.activeCountryId;
+    const phase=phaseOf(state);
+    const kind=phase==="combatMove" ? "attack" : phase==="noncombat" ? "move" : null;
+    if (!kind || state.territories[fromId]?.ownerId!==countryId || !turnControl(state).ok) return result;
+    const ids=Object.keys(pick).filter(id=>pick[id]>0);
+    if (!ids.length || ids.some(id=>!units.byId[id] || pick[id]>unitBalance(state,fromId,id).free)) return result;
+    for (const option of (board || destinations(state,fromId)).legal) {
+      if (option.kind!==kind || ids.some(id=>!option.routes[id])) continue;
+      const selection=Object.fromEntries(ids.map(id=>[id,pick[id]]));
+      const counts=domainCounts(selection);
+      if (ids.some(id=>option.routes[id].amphibious)) {
+        selection.transport=Math.max(selection.transport||0,Math.ceil(counts.land/2));
+        if (selection.transport>unitBalance(state,fromId,"transport").free) continue;
+      }
+      const toId=option.toId;
+      if (legalAction(state,{countryId,type:kind,fromId,toId,selection}).ok) {
+        result[toId]={kind,toId,selection,steps:option.routes[ids[0]].steps};
+      }
+    }
+    return result;
+  }
+
+  function fieldStatus(state,fromId) {
+    const result={};
+    if (!turnControl(state).ok || state.territories[fromId]?.ownerId!==state.activeCountryId ||
+        !["combatMove","noncombat"].includes(phaseOf(state))) return result;
+    const board=destinations(state,fromId);
+    for (const [id,n] of Object.entries(state.territories[fromId].units)) {
+      if (!n || !units.byId[id]) continue;
+      const balance=unitBalance(state,fromId,id);
+      const choices=Object.values(fieldOrders(state,fromId,{[id]:1},board));
+      const solo=choices.find(o=>Object.keys(o.selection).length===1);
+      let status=solo ? solo.kind : choices.length ? "support" :
+        !balance.free && balance.staged ? "staged" : !balance.free ? "moved" : "blocked";
+      // A ship may only be able to join a landing with troops and transport.
+      if (status==="blocked" && units.byId[id].domain==="sea" && phaseOf(state)==="combatMove") {
+        for (const other of Object.keys(state.territories[fromId].units)) {
+          if (units.byId[other]?.domain!=="land") continue;
+          if (Object.keys(fieldOrders(state,fromId,{[id]:1,transport:1,[other]:1},board)).length) {
+            status="support";
+            break;
+          }
+        }
+      }
+      result[id]={...balance,status};
+    }
+    return result;
+  }
+
   function stageAction(state, action) {
     const gate = canActAs(state, action.countryId);
     if (!gate.ok) return gate;
@@ -3118,6 +3182,10 @@
     const check = legalAction(state, action);
     if (!check.ok) return check;
     state.orderQueue = state.orderQueue || [];
+    if (["move","attack"].includes(action.type) && Object.entries(action.selection || {}).some(
+      ([id,n])=>n>unitBalance(state,action.fromId,id).free)) {
+      return {ok:false,reason:"Some units are already staged. Remove the earlier order or select fewer units."};
+    }
     state.orderQueue.push(clone(action));
     return { ok: true };
   }
@@ -3145,6 +3213,31 @@
       }
     }
     return { ok: true, notes: notes };
+  }
+
+  function turnControl(state) {
+    if (!state || state.mode !== "turn" || state.engagement || state.timeoutCountryId === state.activeCountryId)
+      return {ok:false,reason:"Wait for an active human turn outside battle."};
+    const gate=canActAs(state,state.activeCountryId);
+    if (!gate.ok) return gate;
+    if (state.settings.clockEnabled && state.clock &&
+        (state.clock.remaining<=0 || state.clock.deadline!=null && state.clock.deadline<=Date.now()))
+      return {ok:false,reason:"This turn has timed out."};
+    return {ok:true};
+  }
+
+  function skipTurn(state, countryId) {
+    const gate=turnControl(state);
+    if (!gate.ok) return gate;
+    if (countryId!==state.activeCountryId) return {ok:false,reason:"The turn has already changed."};
+    const count=state.orderQueue?.length || 0;
+    state.orderQueue=[];
+    pushLog(state,{kind:"system",countryId,text:state.countries[countryId].name+" skips the rest of the turn."+
+      (count ? " Cancelled "+count+" staged order"+(count===1?"":"s")+"." : "")});
+    parkPurchases(state,countryId);
+    takeIncome(state,countryId);
+    advanceTurn(state);
+    return {ok:true};
   }
 
   function endHumanTurn(state, rng) {
@@ -3807,6 +3900,7 @@
     restartClock: restartClock,
     castVeto: castVeto,
     restoreCountry: restoreCountry,
+    skipTurn, turnControl, unitBalance, fieldOrders, fieldStatus,
     endHumanTurn: endHumanTurn,
     stageAction: stageAction,
     queuedSpend: queuedSpend,

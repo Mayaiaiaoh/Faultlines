@@ -106,25 +106,45 @@
     }
   }
 
-  function figure(mesh, x, z) {
-    mesh.box(x - 0.045, 0.06, z, 0.07, 0.22, 0.07, 0);
-    mesh.box(x + 0.045, 0.06, z, 0.07, 0.22, 0.07, 0);
-    mesh.box(x, 0.28, z, 0.26, 0.28, 0.16, 0);
-    mesh.box(x, 0.55, z, 0.145, 0.13, 0.14, 2);
-    mesh.box(x, 0.675, z, 0.2, 0.032, 0.19, 3);
-    mesh.box(x, 0.707, z, 0.16, 0.06, 0.15, 1);
-    mesh.box(x, 0.32, z, 0.27, 0.045, 0.175, 2);
-    mesh.box(x-0.144, 0.33, z, 0.065, 0.2, 0.115, 1);
-    mesh.box(x + 0.12, 0.4, z + 0.12, 0.04, 0.04, 0.36, 1);
+  // Extrude a clockwise x/z outline with a tapered foot and a contrasting top.
+  function loft(mesh, outline, y, height, foot, side, top) {
+    const low = outline.map(([x,z]) => [x*foot,y,z*foot]);
+    const high = outline.map(([x,z]) => [x,y+height,z]);
+    for (let i=0;i<high.length;i++) {
+      const j=(i+1)%high.length;
+      mesh.quad(low[i],low[j],high[j],high[i],side);
+      if (i>0 && j) mesh.tri(high[0],high[i],high[j],top);
+    }
   }
 
-  function infantry() {
-    const mesh = new Mesh();
-    base(mesh, 0.72, 0.72);
-    figure(mesh, -0.12, -0.02);
-    figure(mesh, 0.14, 0.06);
+  function round(mesh,x,y,z,w,h,d,tint) {
+    const ring=Array.from({length:12},(_,i)=>[x+w*Math.cos(i*Math.PI/6),z-d*Math.sin(i*Math.PI/6)]);
+    loft(mesh,ring,y,h,1,tint,tint);
+  }
+
+  function figure(mesh,x,z,uniform) {
+    for (const side of [-1,1]) {
+      mesh.box(x+side*.061,.10,z+side*.025,.103,.23,.12,1);
+      mesh.box(x+side*.061,.10,z+side*.025+.028,.11,.08,.17,3);
+      mesh.box(x+side*.146,.35,z+.018,.083,.22,.13,0);
+    }
+    mesh.box(x,.30,z,.255,.295,.195,1);
+    mesh.box(x,.35,z,.276,.042,.21,3);
+    mesh.box(x,.35,z+.108,.057,.044,.018,2);
+    mesh.box(x,.37,z-.124,.20,.19,.086,3);
+    round(mesh,x,.587,z,.085,.14,.087,2);
+    round(mesh,x,.696,z,.134,.034,.132,3);
+    round(mesh,x,.727,z,.106,uniform ? .115 : .063,.105,uniform ? 3 : 1);
+    round(mesh,x,uniform ? .842 : .79,z,.073,.023,.074,uniform ? 2 : 1);
+  }
+
+  function squad(count,uniform) {
+    const mesh=new Mesh();
+    base(mesh,count===3 ? 1.24 : .91,.72);
+    for(let i=0;i<count;i++) figure(mesh,(i-(count-1)/2)*.36,i%2 ? .055 : -.055,uniform);
     return mesh.pack();
   }
+  function infantry() { return squad(2,false); }
 
   function artillery() {
     const mesh = new Mesh();
@@ -151,50 +171,75 @@
     return mesh.pack();
   }
 
-  function fighter() {
-    const mesh = new Mesh();
-    base(mesh, 1.25, 1.05);
-    mesh.box(0, 0.12, -0.08, 0.12, 0.1, 0.72, 0);
-    mesh.prism(0, 0.12, 0.42, 0.1, 0.08, 0.28, 0);
-    mesh.box(0, 0.16, 0.02, 1.15, 0.035, 0.22, 1);
-    mesh.box(0, 0.2, -0.4, 0.48, 0.03, 0.14, 0);
-    mesh.box(-0.16, 0.2, -0.48, 0.04, 0.1, 0.12, 1);
-    mesh.box(0.16, 0.2, -0.48, 0.04, 0.1, 0.12, 1);
+  function aircraft(heavy) {
+    const mesh=new Mesh();
+    const span=heavy ? .80 : .69;
+    base(mesh,span*1.8,.94);
+    round(mesh,0,.10,0,.048,.23,.048,2);
+    // Swept wings and tail are separate from the raised canopy.
+    loft(mesh,[[-span,-.12],[0,.21],[span,-.12],[span,-.25],[0,-.12],[-span,-.25]],.32,.055,1,3,0);
+    loft(mesh,[[-.31,-.56],[0,-.38],[.31,-.56],[.30,-.63],[-.30,-.63]],.35,.05,1,3,1);
+    loft(mesh,[[0,.72],[.106,.35],[.066,-.56],[-.066,-.56],[-.106,.35]],.30,.145,.86,1,4);
+    mesh.box(0,.438,.16,.126,.085,.29,3);
+    for(const side of [-1,1]) {
+      round(mesh,side*span*.72,.377,-.108,.05,.012,.05,2);
+      if(heavy) mesh.box(side*.34,.28,-.02,.144,.159,.43,1);
+    }
+    for(const x of heavy ? [-.2,.2] : [0]) mesh.box(x,.396,-.53,.055,.186,.165,1);
     return mesh.pack();
   }
+  function fighter() { return aircraft(false); }
+  function bomber() { return aircraft(true); }
 
-  function bomber() {
-    const mesh = new Mesh();
-    base(mesh, 1.45, 1.15);
-    mesh.box(0, 0.14, -0.05, 0.18, 0.16, 0.95, 0);
-    mesh.prism(0, 0.14, 0.52, 0.16, 0.12, 0.26, 0);
-    mesh.box(0, 0.22, 0, 1.4, 0.04, 0.32, 1);
-    mesh.box(-0.42, 0.18, 0.02, 0.12, 0.1, 0.22, 0);
-    mesh.box(0.42, 0.18, 0.02, 0.12, 0.1, 0.22, 0);
-    mesh.box(-0.22, 0.24, -0.48, 0.05, 0.12, 0.16, 1);
-    mesh.box(0.22, 0.24, -0.48, 0.05, 0.12, 0.16, 1);
-    return mesh.pack();
-  }
-
-  function transport() {
-    const mesh = new Mesh();
-    base(mesh, 1.25, 0.78);
-    mesh.box(0, 0.06, 0, 0.9, 0.28, 0.46, 0);
-    mesh.prism(0, 0.06, 0.4, 0.7, 0.2, 0.22, 0);
-    mesh.box(0, 0.34, 0.02, 0.62, 0.12, 0.28, 1);
-    mesh.box(-0.22, 0.46, -0.08, 0.16, 0.14, 0.16, 0);
-    mesh.box(0.28, 0.46, 0.08, 0.08, 0.22, 0.08, 1);
-    return mesh.pack();
-  }
-
-  function submarine() {
-    const mesh = new Mesh();
-    mesh.box(0, -0.08, 0, 1.2, 0.05, 0.46, 2);
-    mesh.box(0, -0.04, -0.02, 0.98, 0.1, 0.16, 0);
-    mesh.prism(0, -0.04, 0.52, 0.16, 0.1, 0.34, 0);
-    mesh.box(0, -0.04, -0.52, 0.12, 0.08, 0.22, 0);
-    mesh.box(-0.04, 0.06, 0.02, 0.14, 0.07, 0.1, 1);
-    mesh.box(-0.04, 0.13, 0.02, 0.02, 0.14, 0.02, 1);
+  function ship(kind) {
+    const mesh=new Mesh();
+    const sailing=["galleon","frigate","ship-of-the-line"].includes(kind);
+    const large=["carrier","battleship","ship-of-the-line"].includes(kind);
+    const length=large ? .83 : .72;
+    const beam=kind==="submarine" ? .112 : large ? .238 : .19;
+    base(mesh,length*2.12,beam*2+.29);
+    const hull=[[-.94,.56],[-.71,1],[.47,1],[.82,.54],[1,0],[.82,-.54],[.47,-1],[-.71,-1],[-.94,-.56]]
+      .map(([x,z])=>[x*length,z*beam]);
+    loft(mesh,hull,.095,.149,.82,3,1);
+    loft(mesh,hull,.244,.033,1,2,sailing ? 2 : 0);
+    if(sailing) {
+      mesh.box(-.46,.275,0,.24,.12,.31,1);
+      for(const x of large ? [-.43,0,.43] : [-.26,.23]) {
+        const h=.65-Math.abs(x)*.35;
+        mesh.box(x,.27,0,.033,h+.09,.033,3);
+        for(let row=0;row<2;row++) {
+          const w=(large ? .185 : .217)-row*.04, y=.36+row*h*.46;
+          for(const d of [-1,1]) {
+            const edge=x+d*w;
+            mesh.quad([x,y,.107],[edge,y,d*.071],[edge,y+h*.39,d*.062],[x,y+h*.39,.05],4);
+          }
+        }
+        mesh.tri([x,.27+h,0],[x,.37+h,0],[x+.18,.34+h,0],1);
+      }
+    } else if(kind==="carrier") {
+      mesh.box(0,.28,0,1.57,.055,.54,3);
+      for(const z of [-.114,.114]) mesh.box(0,.337,z,1.47,.01,.018,4);
+      for(let i=-3;i<=3;i++) mesh.box(i*.20,.337,0,.105,.01,.025,2);
+      mesh.box(-.23,.34,-.20,.32,.15,.132,1);
+      mesh.box(-.24,.49,-.20,.15,.09,.12,4);
+    } else if(kind==="submarine") {
+      mesh.box(-.11,.27,0,.23,.16,.135,3);
+      mesh.box(-.05,.43,0,.033,.135,.03,2);
+    } else if(kind==="transport") {
+      mesh.box(-.39,.27,0,.25,.24,.295,4);
+      mesh.box(-.4,.51,0,.17,.08,.21,3);
+      for(const x of [-.09,.126,.342]) mesh.box(x,.275,0,.187,.142,.28,x<0 ? 2 : 1);
+    } else {
+      mesh.box(-.07,.27,0,.55,.125,.26,1);
+      mesh.box(.065,.388,0,.225,.122,.226,4);
+      mesh.box(.065,.50,0,.21,.045,.214,3);
+      mesh.box(0,.54,0,.026,.19,.026,2);
+      for(const x of large ? [-.32,-.18] : [-.23]) {
+        round(mesh,x,.389,0,.062,.166,.066,3);
+        round(mesh,x,.51,0,.065,.024,.069,2);
+      }
+      for(const x of [-.5,.43]) round(mesh,x,.274,0,.116,large ? .128 : .074,.106,1);
+    }
     return mesh.pack();
   }
 
@@ -216,80 +261,20 @@
     return mesh.pack();
   }
 
-  function lineInfantry() {
-    const mesh = new Mesh();
-    mesh.box(0, 0, 0, 0.62, 0.2, 0.12, 0);
-    mesh.box(0, 0.2, 0.08, 0.56, 0.06, 0.04, 1);
-    return mesh.pack();
-  }
+  function lineInfantry() { return squad(3,true); }
 
-  function galleon() {
-    const mesh = new Mesh();
-    base(mesh, 1.15, 0.46);
-    mesh.box(0, 0.05, 0, 0.86, 0.12, 0.26, 0);
-    mesh.box(0, 0.16, -0.28, 0.3, 0.16, 0.22, 1);
-    mesh.box(0, 0.14, 0.3, 0.22, 0.1, 0.16, 1);
-    mesh.box(0, 0.4, -0.02, 0.03, 0.38, 0.03, 0);
-    mesh.box(0, 0.34, 0.22, 0.03, 0.28, 0.03, 0);
-    return mesh.pack();
-  }
-
-  function frigate() {
-    const mesh = new Mesh();
-    base(mesh, 1.25, 0.4);
-    mesh.box(0, 0.05, 0, 1.0, 0.1, 0.2, 0);
-    mesh.prism(0, 0.05, 0.5, 0.16, 0.1, 0.24, 0);
-    mesh.box(0, 0.32, -0.08, 0.025, 0.36, 0.025, 0);
-    mesh.box(0, 0.28, 0.22, 0.025, 0.3, 0.025, 0);
-    return mesh.pack();
-  }
-
-  function shipOfTheLine() {
-    const mesh = new Mesh();
-    base(mesh, 1.55, 0.5);
-    mesh.box(0, 0.06, 0, 1.2, 0.14, 0.28, 0);
-    mesh.prism(0, 0.06, 0.62, 0.2, 0.12, 0.28, 0);
-    mesh.box(0, 0.16, -0.34, 0.28, 0.12, 0.22, 1);
-    mesh.box(0, 0.38, -0.16, 0.03, 0.36, 0.03, 0);
-    mesh.box(0, 0.42, 0.08, 0.03, 0.4, 0.03, 0);
-    mesh.box(0, 0.34, 0.32, 0.03, 0.3, 0.03, 0);
-    return mesh.pack();
-  }
-
-  function destroyer() {
-    const mesh = new Mesh();
-    base(mesh, 1.4, 0.48);
-    mesh.box(0, 0.06, -0.08, 1.05, 0.12, 0.22, 0);
-    mesh.prism(0, 0.06, 0.52, 0.22, 0.12, 0.28, 0);
-    mesh.box(-0.12, 0.18, -0.06, 0.36, 0.14, 0.16, 1);
-    mesh.box(0.28, 0.18, 0.02, 0.1, 0.08, 0.16, 1);
-    mesh.box(-0.22, 0.32, -0.06, 0.04, 0.2, 0.04, 0);
-    mesh.box(0.02, 0.32, -0.04, 0.08, 0.1, 0.08, 0);
-    return mesh.pack();
-  }
-
-  function carrier() {
-    const mesh = new Mesh();
-    base(mesh, 1.5, 0.7);
-    mesh.box(0, 0.06, 0, 1.15, 0.14, 0.36, 0);
-    mesh.box(0, 0.2, 0.02, 1.42, 0.045, 0.52, 1);
-    mesh.box(0.46, 0.245, 0.02, 0.16, 0.18, 0.28, 0);
-    mesh.box(0.46, 0.42, -0.02, 0.06, 0.1, 0.06, 1);
-    return mesh.pack();
-  }
-
-  function battleship() {
-    const mesh = new Mesh();
-    base(mesh, 1.5, 0.58);
-    mesh.box(0, 0.06, -0.04, 1.15, 0.16, 0.32, 0);
-    mesh.prism(0, 0.06, 0.58, 0.28, 0.14, 0.26, 0);
-    mesh.box(0, 0.22, -0.02, 0.34, 0.18, 0.22, 1);
-    mesh.box(0.42, 0.22, 0, 0.24, 0.1, 0.2, 1);
-    mesh.box(-0.42, 0.22, 0, 0.24, 0.1, 0.2, 1);
-    mesh.box(0.42, 0.32, 0.18, 0.08, 0.06, 0.28, 1);
-    mesh.box(-0.42, 0.32, 0.18, 0.08, 0.06, 0.28, 1);
-    mesh.box(-0.08, 0.4, -0.02, 0.08, 0.14, 0.08, 0);
-    mesh.box(0.1, 0.4, 0.04, 0.08, 0.12, 0.08, 0);
+  function station() {
+    const mesh=new Mesh();
+    base(mesh,1.23,1);
+    mesh.box(0,.1,0,.89,.21,.65,1);
+    for(const x of [-.36,.36]) for(const z of [-.24,.24]) {
+      mesh.box(x,.1,z,.22,.34,.22,0);
+      mesh.box(x,.44,z,.24,.052,.24,2);
+    }
+    mesh.box(0,.1,.335,.214,.175,.03,3);
+    mesh.box(0,.30,0,.38,.19,.34,4);
+    mesh.box(0,.49,0,.037,.455,.037,2);
+    mesh.box(.18,.734,0,.35,.203,.038,1);
     return mesh.pack();
   }
 
@@ -307,17 +292,18 @@
     armour: armour,
     fighter: fighter,
     bomber: bomber,
-    transport: transport,
-    submarine: submarine,
-    destroyer: destroyer,
-    carrier: carrier,
-    battleship: battleship,
-    galleon: galleon,
-    frigate: frigate,
-    "ship-of-the-line": shipOfTheLine,
+    transport: () => ship("transport"),
+    submarine: () => ship("submarine"),
+    destroyer: () => ship("destroyer"),
+    carrier: () => ship("carrier"),
+    battleship: () => ship("battleship"),
+    galleon: () => ship("galleon"),
+    frigate: () => ship("frigate"),
+    "ship-of-the-line": () => ship("ship-of-the-line"),
     tercio: tercio,
     cannon: cannon,
     "line-infantry": lineInfantry,
+    base: station,
     mass: mass
   };
 

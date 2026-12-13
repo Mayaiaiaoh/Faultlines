@@ -4,9 +4,17 @@ A browser grand-strategy board game. Choose from eight timeline campaigns or the
 
 There are no runtime dependencies. The rules live in plain JavaScript and do not import a game framework. Forces are original low-poly models drawn with WebGL on the flat map. Three.js is not used.
 
+## Moving pieces together
+
+On the Political map during Combat movement or Non-combat movement, click pieces from the same territory to build a group. Each click adds one unit of that type. Click again after the maximum to clear that type. Drag any selected piece onto a highlighted destination to stage the group. The Player board also lets you set quantities and pick a destination. Resolve the order to carry it out.
+
+Green arrows show moves and coral arrows show attacks. A blue plus means the unit needs company or transport. Gold ticks show selections, purple dots show staged orders, a dashed tick marks moved units and a dashed minus marks a blocked stack. A fraction shows unassigned units out of the total. Hover for the breakdown. A landing automatically reserves the required available transports.
+
+Flagged bases appear with Sites enabled. When WebGL is unavailable, abbreviated counters take the place of the 3D models.
+
 ## Colours
 
-Open Colours on the start screen or the game toolbar. Original, Fjord, Lagoon, Dusk and High contrast work with all three presentations. The palette is local to this browser. During a campaign, select a country swatch to override its colour for that era. Reset restores the default palette and clears overrides for the current era. Supply and production retain their own scales.
+Open Colours on the start screen or the game toolbar. All 17 palettes work with all three presentations. Rustic atlas and Vellum add paper grain, a compass and ink lettering. The ocean, borders and labels continue across the wraparound map. The palette is local to this browser. During a campaign, select a country swatch to override its colour for that era. Reset restores the default palette and clears overrides for the current era. Supply and production retain their own scales.
 
 ## Admiralty and Faultlines
 
@@ -57,7 +65,7 @@ Open [http://127.0.0.1:8765](http://127.0.0.1:8765). `index.html` is the page.
 5. Save writes this browser's local storage and downloads a JSON file. Load accepts either.
 6. The presentation switch moves between Admiralty, Strategy board and 2D anime without resetting the campaign.
 
-Turn mode and timeline mode are separate. The play clock is a deadline on each human turn, from 30 seconds to one week. Two human seats can veto an expiry; that country then collects automatically, gives no orders, and still rolls a defence die if attacked. Timeline speed (1×, 2×, 4×, 8×) only changes the wait between AI ticks. Space pauses the timeline when you are not typing in a field.
+Turn mode and timeline mode are separate. The play clock is a deadline on each human turn, from 30 seconds to one week. Click the countdown once per turn to restore your full allowance. The clock settings share that reset. Skip turn asks for confirmation, cancels staged orders, keeps completed actions, places purchases where possible and collects income. It also works with the clock off. Two human seats can veto an expiry; that country then collects automatically, gives no orders, and still rolls a defence die if attacked. Timeline speed (1×, 2×, 4×, 8×) only changes the wait between AI ticks. Space pauses the timeline when you are not typing in a field.
 
 ## What carries into the next era
 

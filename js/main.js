@@ -235,6 +235,8 @@
   function territoryIdAt(clientX, clientY) {
     const stack = document.elementsFromPoint ? document.elementsFromPoint(clientX, clientY) : [];
     const target = stack[0] || document.elementFromPoint(clientX, clientY);
+    const counter=target?.closest?.("#piece-handles [data-home]");
+    if (counter && !counter.dataset.place) return counter.dataset.home;
     for (let i = 0; i < stack.length; i += 1) {
       const direct = stack[i] && stack[i].closest && stack[i].closest(".territory");
       if (direct) return direct.getAttribute("data-id");
@@ -269,22 +271,30 @@
     return svg ? svg.querySelector('.territory[data-id="' + id + '"]') : null;
   }
 
-  function stagedHold(fromId, unitId) {
-    let n = 0;
-    if (!state) return n;
-    (state.orderQueue || []).forEach(function (action) {
-      if (!action || action.fromId !== fromId || !action.selection) return;
-      if (action.type !== "move" && action.type !== "attack") return;
-      n += action.selection[unitId] | 0;
-    });
-    return n;
+  function freeUnits(fromId, unitId) {
+    return rules.unitBalance(state,fromId,unitId).free;
   }
 
-  function freeUnits(fromId, unitId) {
-    const territory = state && state.territories[fromId];
-    if (!territory) return 0;
-    const moved = state.moved && state.moved[fromId] ? (state.moved[fromId][unitId] | 0) : 0;
-    return Math.max(0, (territory.units[unitId] | 0) - moved - stagedHold(fromId, unitId));
+  function pickPiece(from,unit) {
+    const free=freeUnits(from,unit);
+    if (!free) return;
+    if (ui.selectedId!==from) {
+      ui.pick={};
+      ui.destId="";
+    }
+    ui.selectedId=from;
+    ui.highlightType=unit;
+    ui.pick=ui.pick || {};
+    const next=(ui.pick[unit]|0)+1;
+    if (next>free) delete ui.pick[unit];
+    else ui.pick[unit]=next;
+    const total=Object.values(ui.pick).reduce((sum,n)=>sum+n,0);
+    const options=rules.fieldOrders(state,from,ui.pick);
+    const count=Object.keys(options).length;
+    ui.notice=!total ? "Selection cleared." : total+" selected in "+state.territories[from].name+". "+
+      (count ? count+" destination"+(count===1?"":"s")+". Drag a selected piece to stage the group." :
+        "No shared destination. Check transport or change the group.");
+    draw();
   }
 
   function legalDrops(drag, actorId) {
@@ -306,28 +316,7 @@
       });
       return found;
     }
-    if (amount > freeUnits(drag.from, drag.unit)) return found;
-    const phase = rules.phaseOf(state);
-    const board = rules.destinations(state, drag.from);
-    (board.legal || []).forEach(function (option) {
-      if (!option.routes || !option.routes[drag.unit]) return;
-      if (phase === "combatMove" && option.kind !== "attack") return;
-      if (phase === "noncombat" && option.kind !== "move") return;
-      if (phase !== "combatMove" && phase !== "noncombat") return;
-      const selection = {};
-      selection[drag.unit] = amount;
-      if (option.routes[drag.unit].amphibious && drag.unit !== "transport") selection.transport = 1;
-      const type = option.kind === "attack" ? "attack" : "move";
-      const check = rules.legalAction(state, {
-        type: type,
-        countryId: actorId,
-        fromId: drag.from,
-        toId: option.toId,
-        selection: selection
-      });
-      if (check.ok) found[option.toId] = { kind: type, toId: option.toId, selection: selection, steps: option.routes[drag.unit].steps };
-    });
-    return found;
+    return rules.fieldOrders(state,drag.from,drag.selection || {[drag.unit]:amount});
   }
 
   function paintDragRoute(option) {
@@ -354,7 +343,7 @@
     if (!pieceDrag || !state) return;
     const svg = mapSvgEl();
     if (!svg) return;
-    const legal = legalDrops(pieceDrag, renderApi.actingId(state, ui));
+    const legal = pieceDrag.options ||= legalDrops(pieceDrag, renderApi.actingId(state, ui));
     svg.querySelectorAll(".territory").forEach(function (node) {
       const id = node.getAttribute("data-id");
       const hit = legal[id];
@@ -378,16 +367,7 @@
     const unitName = spec ? spec.name : drag.unit;
     const amount = Math.max(1, drag.amount | 0);
     if (nudged < 8 && !drag.place && !drag.card) {
-      const territory = state.territories[drag.from];
-      const have = territory ? (territory.units[drag.unit] | 0) : 0;
-      ui.selectedId = drag.from;
-      ui.highlightType = drag.unit;
-      ui.pick = ui.pick || {};
-      const next = (ui.pick[drag.unit] | 0) + 1;
-      ui.pick[drag.unit] = have && next <= have ? next : 0;
-      ui.notice = ui.pick[drag.unit] ? "Selected " + unitName + " " + ui.pick[drag.unit] + "." : "Cleared that unit from the order.";
-      ui.frameOnDraw = drag.from;
-      draw();
+      pickPiece(drag.from,drag.unit);
       return;
     }
     if (nudged < 8 && drag.card) {
@@ -443,11 +423,15 @@
     const option = hover && legal[hover.getAttribute("data-id")];
     if (!option) {
       const phase = rules.phaseOf(state);
+      if (ui.fieldStatus?.[drag.from]?.[drag.unit]?.status==="support" && !drag.selection && !Object.keys(legal).length) {
+        ui.notice="Select a land unit and transport here, then drag a selected piece to stage the group.";
+        draw();
+        return;
+      }
       let reason = hover ? "That destination is not a legal order." : "Drop on a highlighted destination.";
       if (hover && drag.from && actorId) {
         const toId = hover.getAttribute("data-id");
-        const selection = {};
-        selection[drag.unit] = amount;
+        const selection = drag.selection || {[drag.unit]:amount};
         const wanted = phase === "noncombat" ? "move" : "attack";
         const check = rules.legalAction(state, {
           type: wanted,
@@ -474,12 +458,14 @@
     const route = option.steps && option.steps.length
       ? option.steps.map(function (id) { return state.territories[id] ? state.territories[id].name : id; }).join(" → ")
       : (from ? from.name : drag.from) + " → " + (to ? to.name : option.toId);
+    const manifest=Object.entries(option.selection).map(([id,n])=>n+" × "+window.FLUnits.byId[id].name).join(", ");
     ui.notice = result.ok
-      ? "Staged " + (option.kind === "attack" ? "attack" : "move") + ": " + amount + " " + unitName + ", " + route + ". The unit stays in " + (from ? from.name : "place") + ". Treasury is unchanged."
+      ? "Staged " + (option.kind === "attack" ? "attack" : "move") + ": " + manifest + ", " + route + ". Resolve to carry out this order."
       : result.reason;
     if (result.ok) {
       ui.selectedId = drag.from;
       ui.highlightType = drag.unit;
+      ui.pick = {};
       ui.destId = option.toId;
       autosave();
     }
@@ -541,6 +527,9 @@
           x: event.clientX,
           y: event.clientY
         };
+        if (!pieceDrag.place && ui.selectedId===pieceDrag.from && ui.pick?.[pieceDrag.unit]>0) {
+          pieceDrag.selection={...ui.pick};
+        }
         ui.suppressMapClick = true;
         previewPieceDrag(event.clientX, event.clientY);
         return;
@@ -823,6 +812,9 @@
     if (state && ui.seenActive !== state.activeCountryId) {
       const previous = ui.seenActive;
       ui.seenActive = state.activeCountryId;
+      ui.pick={};
+      ui.clockChoice=0;
+      if (ui.modal==="skip") ui.modal=null;
       ui.inspectId = state.activeCountryId;
       ui.privacyAck = "";
       ui.highlightType = "";
@@ -856,6 +848,17 @@
     } else if (ui.casualtyToken) {
       ui.casualtyToken = "";
       ui.casualtyPick = {};
+    }
+    if (state && ui.lastPhase!==rules.phaseOf(state)) {
+      ui.lastPhase=rules.phaseOf(state);
+      ui.pick={};
+    }
+    ui.fieldStatus={};
+    if (state && !ui.fullAuto && rules.viewerFor(state,ui)===state.activeCountryId &&
+        ["combatMove","noncombat"].includes(rules.phaseOf(state))) {
+      for (const t of Object.values(state.territories)) {
+        if (t.ownerId===state.activeCountryId) ui.fieldStatus[t.id]=rules.fieldStatus(state,t.id);
+      }
     }
     const saved = capture();
     const presentation = state ? state.presentation : ui.setup.presentation;
@@ -949,6 +952,10 @@
     if (!state || state.practice) return;
     const result = rules.storage.save(state);
     if (!result.ok) ui.notice = result.reason;
+    else {
+      ui.resumeOk = true;
+      ui.resumeError = "";
+    }
   }
 
   function clockLabel(seconds) {
@@ -1032,6 +1039,7 @@
     let result;
     if (opts.stage && state.mode === "turn" && !battle) {
       result = rules.stageAction(state, action);
+      if (result.ok && action.selection) ui.pick={};
       ui.notice = result.ok ? "Staged. It is not resolved until you resolve the queue or advance the phase." : result.reason;
     } else {
       result = rules.applyAction(state, action, rng);
@@ -1202,6 +1210,7 @@
       return;
     }
     if (state.clock && state.clock.remaining <= 0) {
+      if (ui.modal==="skip") ui.modal=null;
       if (ui.fullAuto) stopAuto("Clock expired.");
       rules.applyClockExpiry(state, rng, function (current, id) {
         const doctrine = (current.countries[id] && current.countries[id].doctrine) || "defensive";
@@ -1223,14 +1232,11 @@
       const panel = document.getElementById("clock-panel");
       if (panel) {
         panel.classList.toggle("urgent", urgent);
-        panel.setAttribute("aria-label", "Time left " + label);
+        panel.setAttribute("aria-label", panel.title + " · " + label);
       }
       const turnClock = document.querySelector(".turn-clock");
       if (turnClock) turnClock.classList.toggle("urgent", urgent);
-      const clockButton = document.getElementById("clock-readout");
-      if (clockButton) {
-        clockButton.setAttribute("aria-label", "Play clock " + label + (state.clock.restarted ? ". Restart used." : ". Restart the clock."));
-      }
+
     }
   }
 
@@ -1273,9 +1279,18 @@
   }
 
   function onClick(event) {
+    const piece=event.target.closest?.(".piece-handle");
+    if (piece && !event.detail && !piece.dataset.place && !ui.fullAuto) {
+      ui.suppressMapClick=false;
+      pickPiece(piece.dataset.from,piece.dataset.unit);
+      document.querySelectorAll(".piece-handle").forEach(button=>{
+        if (button.dataset.from===piece.dataset.from && button.dataset.unit===piece.dataset.unit) button.focus();
+      });
+      return;
+    }
     if (ui.suppressMapClick) {
       ui.suppressMapClick = false;
-      return;
+      if (event.target.closest?.(".map-frame") && !event.target.closest?.("[data-act]")) return;
     }
     if (event.target.classList && event.target.classList.contains("modal-back")) {
       ui.modal = null;
@@ -1322,6 +1337,30 @@
       autosave(); draw(); return;
     }
     if (ui.fullAuto && !["feed-page","feed-size","zoom","atlas","focus-battle","close-battle","close-modal"].includes(act)) return;
+    if (act==="reset-time" && state) {
+      const result=rules.restartClock(state,state.settings.clockSeconds);
+      ui.notice=result.ok ? "Clock reset to "+clockLabel(state.clock.remaining)+". Next reset available on your next turn." : result.reason;
+      if (result.ok) autosave();
+      draw();return;
+    }
+    if (act==="skip-turn" && state && rules.turnControl(state).ok) {
+      ui.modal="skip";
+      ui.skipClock=state.clock;
+      draw();
+      document.querySelector(".skip-sheet [data-act=close-modal]")?.focus();
+      return;
+    }
+    if (act==="confirm-skip" && state && ui.modal==="skip") {
+      ui.modal=null;
+      if (ui.skipClock!==state.clock) {draw();return;}
+      const result=rules.skipTurn(state,node.dataset.country);
+      ui.notice=result.ok ? "" : result.reason;
+      if (result.ok) {
+        ui.pick={};ui.placeDraft=null;ui.destId="";ui.clockChoice=0;ui.battleResult=null;
+        autosave();
+      }
+      draw();pumpAi();return;
+    }
     if (act === "full-auto" && state?.mode === "turn" && rules.canActAs(state,state.activeCountryId).ok) {
       if (state.engagement && (state.engagement.countryId !== state.activeCountryId ||
           state.countries[state.engagement.defenderId].control === "human")) return;
@@ -1677,7 +1716,7 @@
         selection[unitId] = amount;
         const board = rules.destinations(state, fromId);
         const option = (board.legal || []).filter(function (item) { return item.toId === toId; })[0];
-        if (option && option.routes && option.routes[unitId] && option.routes[unitId].amphibious && unitId !== "transport") selection.transport = 1;
+        if (option && option.routes && option.routes[unitId] && option.routes[unitId].amphibious && unitId !== "transport") selection.transport = Math.ceil(amount/2);
         issue({ type: type, countryId: actorId, fromId: fromId, toId: toId, selection: selection }, { stage: true });
         return;
       }
@@ -1950,6 +1989,9 @@
 
   function onKey(event) {
     if (event.target.closest?.(".dispatch")) return;
+    if (event.key==="Escape" && ui.modal==="skip") {
+      ui.modal=null;draw();document.querySelector("[data-act=skip-turn]")?.focus();return;
+    }
     if (event.key === "Escape" && ui.modal==="colours") {
       ui.modal=null;draw();document.querySelector(".colour-open")?.focus();return;
     }
