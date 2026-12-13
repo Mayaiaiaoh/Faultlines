@@ -304,11 +304,15 @@
     deriveTerritory(territory);
   }
 
+  function pactBetween(state,a,b) {
+    return state.pacts?.find(p=>p.active && ((p.from===a && p.to===b)||(p.from===b && p.to===a)));
+  }
+
   function relation(state, a, b) {
     if (!a || !b || a === b) return 2;
     const key = a < b ? a + "|" + b : b + "|" + a;
     const value = state.relations ? state.relations[key] : 0;
-    return value == null ? 0 : value;
+    return pactBetween(state,a,b) ? Math.max(1,value || 0) : value == null ? 0 : value;
   }
 
   function bordersViewer(state, viewerId, territoryId) {
@@ -492,7 +496,7 @@
     sync: sync,
     observe: observe,
     viewerOf: viewerOf,
-    treatyBetween: treatyBetween,
+    relation, pactBetween, treatyBetween: treatyBetween,
     assessVisibility: assessVisibility
   };
 

@@ -112,7 +112,7 @@ rules.applyAction(exchange, {
   type: "attack", countryId: "germany", fromId: "germany", toId: "france",
   selection: { infantry: 1 },
   useProvidedRolls: true, attackRolls: [1], defenceRolls: [6, 6, 6]
-}, null, { fromAi: true });
+}, {d6:()=>6}, { fromAi: true });
 assert(exchange.combat.outcome === "retreat", "the attacker retreats when it is the weaker side, got " + (exchange.combat && exchange.combat.outcome));
 assert(exchange.combat.retreatTo === "germany" || exchange.territories.germany.units.infantry === 1, "the retreat uses a legal destination");
 assert(exchange.territories.france.ownerId === "france", "defender holds when units remain");
@@ -459,7 +459,7 @@ const picked = rules.applyAction(choice, {
 }, { d6: function () { throw new Error("rerolled"); } }, { fromAi: true });
 assert(picked.ok, picked.reason || "casualty choice");
 assert(choice.territories.france.units.fighter == null && choice.territories.france.units.transport === 1, "the chosen unit is lost, not the weakest");
-const pulled = rules.applyAction(choice, { type: "retreat", countryId: "germany", toId: "germany" }, null, { fromAi: true });
+const pulled = rules.applyAction(choice, { type: "retreat", countryId: "germany", toId: "germany" }, {d6:()=>6}, { fromAi: true });
 assert(pulled.ok && choice.combat.outcome === "retreat", "the attacker can retreat after the choice");
 assert(choice.territories.germany.units.infantry === 1 && choice.territories.france.ownerId === "france", "the retreat lands on the chosen theatre");
 const illegalRetreat = playerState();
@@ -897,11 +897,11 @@ assert(war.combat.modifierNotes.join(" ").indexOf("Artillery tables") !== -1, "s
 assert(war.combat.modifierNotes.join(" ").indexOf("Trenches") !== -1, "screen adds the defence modifier");
 const rollPage = render.game(war, Object.assign({}, sheetUi, { selectedId: "germany", inspectOpen: false, inspectTheatreId: "", inspectId: "" }));
 assert(rollPage.indexOf(">Roll dice<") !== -1 && rollPage.indexOf("Human roll") !== -1, "the HUD shows the human roll");
-assert(rollPage.indexOf('class="dice battle') === -1, "waiting shows no dice faces");
+assert(rollPage.indexOf('data-face="') === -1, "waiting shows no dice faces");
 const shownRoll = rules.applyAction(war, { type: "rollBattle", countryId: "germany" }, { d6: function () { return 6; } });
 assert(shownRoll.ok && war.engagement && war.engagement.attackRolls[0].roll === 6, "the onscreen roll uses the clicked roll");
 const dicePage = render.game(war, Object.assign({}, sheetUi, { selectedId: "germany", inspectOpen: false, inspectTheatreId: "", inspectId: "" }));
-assert(dicePage.indexOf('class="dice battle rolling"') !== -1 && dicePage.indexOf('data-face="6"') !== -1, "the battle shows the rolled faces");
+assert(dicePage.indexOf('class="dice-tray"') !== -1 && dicePage.indexOf('data-face="6"') !== -1, "the battle shows the rolled faces");
 assert(dicePage.indexOf("Confirm casualties") !== -1 && dicePage.indexOf(">Roll dice<") === -1, "a hit shows the dice and waits for casualties before another roll");
 
 const archive = playerState({ playerCountryId: "germany" });

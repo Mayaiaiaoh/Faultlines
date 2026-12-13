@@ -90,8 +90,7 @@
 
   function relation(state, a, b) {
     if (a === b) return 2;
-    const value = state.relations[relKey(a, b)];
-    return value == null ? 0 : value;
+    return units.relation(state,a,b);
   }
 
   function setRelation(state, a, b, value) {
@@ -991,6 +990,10 @@
       };
     }
     state.clock = armClock(state, !!country.inactive);
+    state.awaitingSeat = !!(state.settings.passTable && state.mode==="turn" && state.seats.role==="player" &&
+      country.control==="human" && !country.inactive &&
+      Object.values(state.countries).filter(c=>c.control==="human" && !c.eliminated && !c.inactive).length>1);
+    if (state.awaitingSeat) state.clock.deadline=null;
     if (country.inactive) {
       takeIncome(state, id);
       pushLog(state, {
@@ -1185,6 +1188,7 @@
       moved: {},
       purchased: {},
       settings: {
+        passTable: setup.passTable===true,
         aiEnabled: setup.aiEnabled !== false,
         risk: clamp(setup.risk == null ? 40 : setup.risk, 0, 100),
         clockEnabled: !!setup.clockEnabled,
@@ -1287,6 +1291,7 @@
       if (state.season === 0) ensureYearIncome(state);
       else state.timeline.incomeYear = state.year;
     } else {
+      state.tableNames=tableNames(setup.tableNames,state.countries);
       state.turnIndex = firstActingIndex(state);
       grantOpening(state);
       beginTurn(state);
@@ -1296,7 +1301,21 @@
     return state;
   }
 
+  function acceptSeat(state,id) {
+    if (!state.awaitingSeat || id!==state.activeCountryId || state.countries[id]?.control!=="human") return false;
+    state.awaitingSeat=false;
+    if (state.settings.clockEnabled) state.clock.deadline=Date.now()+state.clock.remaining*1000;
+    return true;
+  }
+
+  function tableNames(names,countries) {
+    return Object.fromEntries(Object.entries(names||{}).filter(([id,name])=>
+      countries[id]?.control==="human" && typeof name==="string" && name.trim()
+    ).map(([id,name])=>[id,name.trim().slice(0,22)]));
+  }
+
   function canActAs(state, countryId) {
+    if (state.awaitingSeat) return {ok:false,reason:"Pass the table to the next player."};
     if (state.winner && !state.winner.continued) {
       return { ok: false, reason: "The era has a victor. Continue the era or start the next one." };
     }
@@ -1389,6 +1408,7 @@
   }
 
   function legalAction(state, action) {
+    if (state.awaitingSeat) return {ok:false,reason:"Pass the table to the next player."};
     if (!action || !action.type) return { ok: false, reason: "That order is empty." };
     if (action.type === "autoRound") return battleOrderLegal(state, action);
     if (state.engagement && action.type !== "casualties" && action.type !== "continueBattle" && action.type !== "retreat" && action.type !== "autoResolve" && action.type !== "rollBattle") {
@@ -1491,6 +1511,7 @@
         if (!inSupply(state, from.id)) return { ok: false, reason: "Out-of-supply units cannot attack." };
         const defender = state.countries[to.ownerId];
         if (!defender || defender.eliminated) return { ok: false, reason: "There is no defender." };
+        if (units.pactBetween(state,actor.id,defender.id)) return {ok:false,reason:"You cannot attack a pact partner."};
         if (!hostile(state, actor.id, defender.id)) {
           return { ok: false, reason: "Not hostile to " + defender.name + ". Open hostilities first. That costs 1 influence." };
         }
@@ -1512,6 +1533,7 @@
     }
     if (action.type === "eventChoice") return legalEventChoice(state, action);
     if (action.type === "openHostilities") {
+      if (units.pactBetween(state,actor.id,action.targetCountryId)) return {ok:false,reason:"Your pact is still in force."};
       const target = state.countries[action.targetCountryId];
       if (!target || target.eliminated) return { ok: false, reason: "That country is not available." };
       if (target.id === actor.id) return { ok: false, reason: "You cannot open hostilities with yourself." };
@@ -1847,16 +1869,17 @@
     return !!(country && country.control === "human" && !country.inactive);
   }
 
-  function retreatOptions(state, engagement) {
+  function retreatOptions(state, engagement, side="attacker") {
     const options = [];
     if (!engagement) return options;
-    const types = Object.keys(engagement.attackers || {});
+    const owner=sideOwner(engagement,side);
+    const types = Object.keys(sideBag(engagement,side) || {});
     if (!types.length) return options;
-    const friendly = friendlyOwner(state, engagement.countryId);
+    const friendly = friendlyOwner(state, owner);
     const retreatIds = state.board ? state.board.ids : map.ids;
     retreatIds.forEach(function (id) {
       if (id === engagement.toId) return;
-      if (!state.territories[id] || state.territories[id].ownerId !== engagement.countryId) return;
+      if (!state.territories[id] || state.territories[id].ownerId !== owner) return;
       const routes = {};
       let cost = 0;
       for (let i = 0; i < types.length; i += 1) {
@@ -1885,6 +1908,13 @@
     units.deriveTerritory(territory);
   }
 
+  // Playback is transient. Never roll twice or put the display queue into a save.
+  const observers=new WeakMap();
+  function watchAiBattles(state,play,frames) {
+    observers.set(state,frames);
+    try { return play(); } finally { observers.delete(state); }
+  }
+
   function publishBattle(state, summary, withRolls) {
     const engagement = state.engagement;
     const attacker = state.countries[engagement.countryId];
@@ -1894,6 +1924,7 @@
     if (defender && defender.inactive && summary.indexOf("Forced defence") === -1) {
       summary += " Forced defence roll. " + defender.name + " is inactive and does not choose casualties.";
     }
+    if (engagement.withdrawal) summary=engagement.withdrawal.text+" "+summary;
     engagement.summary = summary;
     state.combat = {
       attackRolls: engagement.attackRolls || [],
@@ -1909,10 +1940,12 @@
       faultline: !!engagement.faultline,
       support: (engagement.support || []).slice(),
       history: (engagement.history || []).slice(),
+      withdrawal:engagement.withdrawal,
+      retreatTo:engagement.retreatTo,
       attackersLeft: units.addTo({}, engagement.attackers),
       defendersLeft: units.addTo({}, engagement.defenders),
       attackerLoss: engagement.attackerLoss || {},
-      defenderLoss: engagement.defenderLoss || {},
+      defenderLoss: engagement.withdrawal?.side==="defender"?engagement.withdrawal.loss:engagement.defenderLoss || {},
       outcome: engagement.outcome || "round",
       round: engagement.round,
       status: engagement.status,
@@ -1925,9 +1958,16 @@
       seq: stamp(state)
     };
     const rolls = withRolls === false ? "" : " Attack rolls: " + rollPhrase(engagement.attackRolls) + ". Defence rolls: " + rollPhrase(engagement.defenceRolls) + ". Hits " + (engagement.attackHits || 0) + " to " + (engagement.defenceHits || 0) + ".";
-    const source = withRolls === false ? "" : (engagement.rollSource === "human" ? " Human roll." : " AI roll.");
+    const source = engagement.withdrawal ? " Retreat roll." : withRolls === false ? "" : (engagement.rollSource === "human" ? " Human roll." : " AI roll.");
     pushLog(state, { kind: "battle", text: "Round " + engagement.round + ". " + summary + rolls + source });
     if (state.combat) state.combat.rollSource = engagement.rollSource || "ai";
+    const frames=observers.get(state);
+    if (frames && engagement.aiDuel &&
+        ["decision","done"].includes(engagement.status) && engagement.round) {
+      // A retreat can settle the same round immediately after its decision.
+      if (!engagement.withdrawal && frames.at(-1)?.status==="decision" && frames.at(-1).round===engagement.round) frames.pop();
+      frames.push(state.combat);
+    }
   }
 
   function closeBattle(state) {
@@ -2052,6 +2092,11 @@
     const owner = state.countries[sideOwner(e,side)];
     const options = [{id:"hold", label:"Hold · no cost"}];
     if (!owner || owner.inactive || owner.eliminated || owner.control === "dormant") return options;
+    const rival=sideOwner(e,side==="attacker" ? "defender" : "attacker");
+    const pact=pactFor(state,owner.id);
+    if (pact?.active && pact.target===rival && !pact.used.includes(owner.id)) {
+      options.push({id:"pact",label:"Pact guard · −1 to enemy hit thresholds · free once",cost:0});
+    }
     if (spendable(state,owner).industry >= 2) {
       options.push({id:"press", label:"Press · +1 to own hit thresholds · 2 industry", cost:2});
       options.push({id:"guard", label:"Guard · −1 to enemy hit thresholds · 2 industry", cost:2});
@@ -2088,6 +2133,29 @@
     return choices.some(c => c.id === tactic) ? tactic : "hold";
   }
 
+  // Forecast the two pools without spending industry, moving pieces or consuming dice.
+  function battlePools(state,plans) {
+    const e=state.engagement;
+    if (!e || e.pending) return null;
+    const pools={attacker:{bag:{...e.attackers},mod:0},defender:{bag:{...e.defenders},mod:0}};
+    for (const side of ["attacker","defender"]) {
+      const owner=state.countries[sideOwner(e,side)];
+      const id=owner.control==="ai" ? chooseBattlePlan(state,side,false) : plans?.[side];
+      const pick=battleChoices(state,side).find(c=>c.id===id);
+      if (!pick) continue;
+      const pool=pools[side];
+      if (pick.fromId) {
+        pool.join=pick.unitId;
+        pool.bag[pick.unitId]=(pool.bag[pick.unitId]||0)+1;
+      } else if (id==="press") pool.mod++;
+      else if (id==="guard" || id==="pact") pools[side==="attacker"?"defender":"attacker"].mod--;
+    }
+    const input=combatInput(state,{toId:e.toId,selection:pools.attacker.bag});
+    pools.attacker.mod+=input.attackModifiers;
+    pools.defender.mod+=input.defenceModifiers;
+    return pools;
+  }
+
   function prepareRound(state,action) {
     const e = state.engagement;
     const mods = {attacker:0,defender:0,notes:[]};
@@ -2113,6 +2181,10 @@
         e.support = e.support || [];
         e.support.push({side:side, round:e.round+1, fromId:source.id, unitId:choice.unitId});
         note = owner.name + " draws 1 " + units.byId[choice.unitId].name + " from " + source.name;
+      } else if (id==="pact") {
+        pactFor(state,owner.id).used.push(owner.id);
+        mods[side==="attacker" ? "defender" : "attacker"]-=1;
+        note=owner.name+" calls in Pact guard (opponent −1)";
       } else {
         owner.industry -= choice.cost;
         const other = side === "attacker" ? "defender" : "attacker";
@@ -2160,6 +2232,49 @@
     if (resolved.attackHits > 0 && units.countOf(engagement.defenders)) engagement.casualtyQueue.push("defender");
     if (resolved.defenceHits > 0 && units.countOf(engagement.attackers)) engagement.casualtyQueue.push("attacker");
     applyNextCasualty(state);
+  }
+
+  // The side staying in place alone rolls. Round tactics and queued reinforcements have expired.
+  function withdraw(state,side,toId,rng) {
+    const e=state.engagement;
+    const defending=side==="defender";
+    const owner=state.countries[sideOwner(e,side)];
+    const staying=state.countries[defending?e.countryId:e.defenderId];
+    const input=combatInput(state,{toId:e.toId,selection:e.attackers});
+    input.attackers=defending?e.attackers:{};
+    input.defenders=defending?{}:e.defenders;
+    const roll=resolveCombat(input,rng);
+    const hits=defending?roll.attackHits:roll.defenceHits;
+    e.attackerLoss={}; e.defenderLoss={};
+    e.modifierNotes=input.modifierNotes;
+    e.rollSource="ai";
+    for (const field of ["attackRolls","defenceRolls","attackHits","defenceHits","attackModifiers","defenceModifiers"]) e[field]=roll[field];
+    commitCasualty(state,side,units.removeHits(sideBag(e,side),hits));
+    const survivors=sideBag(e,side);
+    const count=units.countOf(survivors);
+    const dest=state.territories[toId];
+    const loss=units.countOf(e[side+"Loss"]);
+    const text=staying.name+" gets one unanswered roll. "+owner.name+" loses "+loss+
+      (count?" and retreats to "+dest.name+" with "+stackText(survivors)+".":". No pieces escape.");
+    e.withdrawal={side,text,loss:e[side+"Loss"],survivors:units.addTo({},survivors)};
+    if (count) {
+      e.retreatTo=toId;
+      recordJourney(state,{type:"retreat",countryId:owner.id,fromId:e.toId,toId,selection:survivors},true);
+      dest.units=units.addTo(dest.units,survivors);
+      rememberMoved(state,toId,survivors);
+      units.deriveTerritory(dest);
+    }
+    units.deriveTerritory(state.territories[e.fromId]);
+    if (defending) {
+      e.defenders={};
+      e.defenderLoss={};
+      finishRound(state);
+      return;
+    }
+    e.outcome=count?"retreat":"defender";
+    e.status="done";
+    publishBattle(state,staying.name+" holds "+state.territories[e.toId].name+".");
+    closeBattle(state);
   }
 
   function finishRetreat(state, toId) {
@@ -2217,7 +2332,7 @@
         continue;
       }
       if (options.length) {
-        finishRetreat(state, pickRetreat(state.engagement, options).id);
+        withdraw(state,"attacker",pickRetreat(state.engagement, options).id,rng);
         break;
       }
       if (state.engagement.round < 8) {
@@ -2247,7 +2362,8 @@
       if (!units.subtractFrom(sideBag(engagement, engagement.pending.side), selection)) return { ok: false, reason: "Those units are not in the battle." };
       return { ok: true };
     }
-    if (action.countryId !== engagement.countryId) return { ok: false, reason: "Only the attacker can continue, retreat, or auto-resolve." };
+    const defendingRetreat=action.type==="retreat" && action.countryId===engagement.defenderId && humanChooses(state,engagement,"defender");
+    if (!defendingRetreat && action.countryId !== engagement.countryId) return { ok: false, reason: "Only the attacker can continue or auto-resolve." };
     if (action.type === "autoResolve") return { ok: true };
     if (action.type === "rollBattle" || action.type === "continueBattle") {
       if (action.plans) {
@@ -2266,7 +2382,7 @@
     }
     if (engagement.status !== "decision") return { ok: false, reason: "Resolve the casualties before the next order." };
     if (action.type === "retreat") {
-      const match = retreatOptions(state, engagement).filter(function (option) { return option.id === action.toId; })[0];
+      const match = retreatOptions(state, engagement,defendingRetreat?"defender":"attacker").filter(function (option) { return option.id === action.toId; })[0];
       if (!match) {
         const name = state.territories[action.toId] ? state.territories[action.toId].name : "that theatre";
         return { ok: false, reason: "Those units have no legal retreat to " + name + "." };
@@ -2292,6 +2408,7 @@
       toId: to.id,
       countryId: attacker.id,
       defenderId: defender.id,
+      aiDuel: attacker.control==="ai" && defender.control==="ai",
       attackers: selection,
       defenders: units.addTo({}, to.units),
       round: 0,
@@ -2356,6 +2473,8 @@
       attackModifiers: input.attackModifiers,
       defenceModifiers: input.defenceModifiers,
       modifierNotes: input.modifierNotes.slice(),
+      withdrawal:engagement.withdrawal,
+      retreatTo:engagement.retreatTo,
       attackersLeft: units.addTo({}, engagement.attackers),
       defendersLeft: units.addTo({}, engagement.defenders),
       attackerLoss: {},
@@ -2413,7 +2532,7 @@
       requestRoll(state, action, rng, opts);
       return;
     }
-    if (action.type === "retreat") finishRetreat(state, action.toId);
+    if (action.type === "retreat") withdraw(state,action.countryId===engagement.defenderId?"defender":"attacker",action.toId,rng);
   }
 
   function changeAllegiance(state, targetId, factionId, because) {
@@ -2894,6 +3013,7 @@
       return { ok: false, reason: choice.label + " costs " + choice.spendIndustry + " industry." };
     }
     if (choice.openWar) {
+      if (units.pactBetween(state,actor.id,choice.openWar)) return {ok:false,reason:"Your pact is still in force."};
       const target = state.countries[choice.openWar];
       if (!target || target.eliminated) return { ok: false, reason: "That country is not available." };
       if (hostile(state, actor.id, target.id)) return { ok: false, reason: "Hostilities are already open." };
@@ -3021,8 +3141,86 @@
     pushLog(state, { kind: "system", text: "Victory. " + reason });
   }
 
+  function pactFor(state,id) {
+    return state.pacts?.find(p=>p.from===id || p.to===id);
+  }
+
+  function pactEligible(state,id,human) {
+    const c=state.countries[id];
+    return !!(c && state.order.includes(id) && id!=="open" && !c.eliminated && !c.inactive &&
+      (human ? c.control==="human" : ["human","ai"].includes(c.control)));
+  }
+
+  function validPact(state,p) {
+    return p && new Set([p.from,p.to,p.target]).size===3 && pactEligible(state,p.from,true) &&
+      pactEligible(state,p.to,true) && pactEligible(state,p.target,false);
+  }
+
+  function pactAction(state,actor,verb,to,target) {
+    if (actor!==state.activeCountryId || !turnControl(state).ok) return {ok:false,reason:"Wait for your turn."};
+    const p=pactFor(state,actor);
+    const fail={ok:false,reason:"This offer is no longer available."};
+    if (verb==="offer") {
+      const offer={from:actor,to,target,active:false,used:[],left:4};
+      if (p || pactFor(state,to) || !validPact(state,offer)) return fail;
+      (state.pacts ||= []).push(offer);
+      pushLog(state,{kind:"diplomacy",text:state.countries[actor].name+" offers "+state.countries[to].name+
+        " a pact against "+state.countries[target].name+"."});
+    } else {
+      if (!p || p.active || !validPact(state,p)) return fail;
+      if (verb==="accept" && p.to===actor) {
+        if (state.orderQueue.some(a=>a.type==="attack" && state.territories[a.toId]?.ownerId===p.from ||
+            a.type==="openHostilities" && a.targetCountryId===p.from)) {
+          return {ok:false,reason:"Remove staged hostilities against your partner first."};
+        }
+        p.active=true;
+      } else if ((verb==="decline" && p.to===actor) || (verb==="withdraw" && p.from===actor)) {
+        state.pacts=state.pacts.filter(q=>q!==p);
+      } else return fail;
+      pushLog(state,{kind:"diplomacy",text:state.countries[actor].name+" "+verb+"s the pact between "+
+        state.countries[p.from].name+" and "+state.countries[p.to].name+" against "+state.countries[p.target].name+"."});
+    }
+    return {ok:true};
+  }
+
+  // Four partner turn endings give the accepting player and proposer two turns each.
+  function expirePacts(state,ending) {
+    if (!state.pacts) return;
+    state.pacts=state.pacts.filter(p=>{
+      const expired=!validPact(state,p) || (!p.active && p.to===ending) ||
+        (p.active && (p.from===ending || p.to===ending) && --p.left<=0);
+      if (expired) pushLog(state,{kind:"diplomacy",text:"The "+(p.active?"pact":"offer")+" between "+
+        state.countries[p.from].name+" and "+state.countries[p.to].name+" has ended."});
+      return !expired;
+    });
+  }
+
+  function concede(state,id) {
+    if (id!==state.activeCountryId || !turnControl(state).ok) return {ok:false,reason:"Only the current player can concede."};
+    const country=state.countries[id];
+    const next=state.order.find(key=>key!==id && pactEligible(state,key,true));
+    state.orderQueue=[];
+    parkPurchases(state,id);
+    country.conceded=true;
+    country.control=next && state.settings.aiEnabled ? "ai" : "dormant";
+    expirePacts(state,null);
+    state.seats.playerCountryId=state.seats.originalPlayerCountryId=next || null;
+    const text=country.name+" concedes. "+(!next ? "The last human player has left the table." :
+      country.control==="ai" ? "AI takes this seat next turn." : "This country is now dormant.");
+    pushLog(state,{kind:"diplomacy",text});
+    if (next) {
+      takeIncome(state,id);
+      advanceTurn(state);
+    } else {
+      state.seats.role="spectator";
+      state.winner={name:"Campaign conceded",reason:text,conceded:true,continued:false};
+    }
+    return {ok:true};
+  }
+
   function advanceTurn(state, guard) {
     if ((guard || 0) > state.order.length) return state;
+    expirePacts(state,state.activeCountryId);
     const order = state.order;
     const start = state.turnIndex;
     let index = start;
@@ -3254,6 +3452,7 @@
   }
 
   function applyClockExpiry(state, rng, decide) {
+    if (state.awaitingSeat) return state;
     if (state.mode !== "turn") return state;
     const active = state.countries[state.activeCountryId];
     if (!active) return state;
@@ -3373,7 +3572,7 @@
 
   function rejoinSeat(state) {
     const id = state.seats.originalPlayerCountryId;
-    if (!id || !state.countries[id] || state.countries[id].eliminated) {
+    if (!id || !state.countries[id] || state.countries[id].conceded || state.countries[id].eliminated) {
       return { ok: false, reason: "The original seat has been conquered." };
     }
     state.countries[id].control = "human";
@@ -3729,6 +3928,9 @@
       playerCountryId: mapped.playerCountryId,
       strategistCountryId: mapped.strategistCountryId,
       strategistProfile: state.seats.strategistProfile,
+      passTable:state.settings.passTable,
+      tableNames:Object.fromEntries(Object.entries(state.tableNames||{}).filter(([id])=>current.successors?.[id])
+        .map(([id,name])=>[current.successors[id],name])),
       countryControl: mapped.countryControl
     };
     const fresh = startCampaign(setup);
@@ -3811,10 +4013,24 @@
     if (!check.ok) return check;
     const incoming = data.version;
     if (!data.log) data.log = [];
+    data.tableNames=tableNames(data.tableNames,data.countries);
+    const offers=Array.isArray(data.pacts) ? data.pacts : [];
+    data.pacts=[];
+    for (const p of offers) {
+      if (!validPact(data,p) || pactFor(data,p.from) || pactFor(data,p.to) ||
+          !Number.isInteger(p.left) || p.left<1 || p.left>4) continue;
+      data.pacts.push({from:p.from,to:p.to,target:p.target,active:p.active===true,left:p.left,
+        used:[p.from,p.to].filter(id=>Array.isArray(p.used) && p.used.includes(id))});
+    }
+    data.awaitingSeat=!!(data.awaitingSeat && data.settings?.passTable && data.clock && data.mode==="turn" &&
+      !data.engagement && data.countries[data.activeCountryId]?.control==="human");
+    if (data.awaitingSeat) data.clock.deadline=null;
     if ("tableChat" in data) {
       data.tableChat = Array.isArray(data.tableChat) ? data.tableChat.slice(-80).filter(function (m) {
         return m && typeof m.name === "string" && typeof m.text === "string" && m.text.trim();
-      }).map(function (m) { return { name: m.name.slice(0,80), text: m.text.slice(0,240) }; }) : [];
+      }).map(function (m) { return { name: m.name.slice(0,80), text: m.text.slice(0,240),
+        ...(typeof m.where==="string" && Object.hasOwn(data.territories,m.where) ? {where:m.where} : {}),
+        ...(Number.isInteger(m.round) && m.round>0 ? {round:m.round} : {}) }; }) : [];
     }
     if (!data.orderQueue) data.orderQueue = [];
     if (!data.research) data.research = {};
@@ -3900,7 +4116,7 @@
     restartClock: restartClock,
     castVeto: castVeto,
     restoreCountry: restoreCountry,
-    skipTurn, turnControl, unitBalance, fieldOrders, fieldStatus,
+    pactFor, pactAction, pactEligible, concede, acceptSeat, skipTurn, turnControl, unitBalance, fieldOrders, fieldStatus,
     endHumanTurn: endHumanTurn,
     stageAction: stageAction,
     queuedSpend: queuedSpend,
@@ -3930,6 +4146,7 @@
     eventOffers: eventOffers,
     chooseEventChoice: chooseEventChoice,
     battleChoices: battleChoices,
+    battlePools, watchAiBattles,
     retreatOptions: retreatOptions,
     validateEra: validateEra,
     validateSave: validateSave,

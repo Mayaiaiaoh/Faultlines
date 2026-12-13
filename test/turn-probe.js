@@ -29,12 +29,45 @@ for(const tag of read("index.html").matchAll(/<script src="([^?"]+)/g)){
  }
  vm.runInContext(read(tag[1]),context,{filename:tag[1]});
 }
-function click(act){
- const target={dataset:{act},closest(sel){return sel==="[data-act]"?this:null;}};
+function click(act,country){
+ const target={dataset:{act,country},closest(sel){return sel==="[data-act]"?this:null;}};
  handlers.click({target});
 }
 const assert=require("node:assert/strict");
-if(process.argv.includes("--all")) {
+if(process.argv.includes("--replay")) {
+ click("start");
+ const s=context.FAULTLINES.read();
+ s.order=["britain","germany","france"];
+ s.territories.germany.units={infantry:6};
+ s.territories.france.units={infantry:1};
+ context.FLRules.syncUnits(s);
+ let sent=false;
+ context.FLAI.chooseAction=(state,id)=>{
+   if(id==="germany" && state.phase==="combatMove" && !sent){
+     sent=true;
+     return {type:"attack",countryId:id,fromId:"germany",toId:"france",selection:{infantry:3}};
+   }
+   return {type:"advancePhase",countryId:id};
+ };
+ click("end-turn");
+ function runUntil(done) {
+   for(let i=0;i<100 && queue.length && !done();i++){
+     const task=queue.shift();
+     if(!task.cancel)task.fn();
+   }
+   assert.ok(done(),s.activeCountryId+" "+s.phase);
+ }
+ runUntil(()=>app.innerHTML.includes('data-act="pause-replay"'));
+ const outcome=JSON.stringify(s.combat);
+ click("pause-replay");
+ assert.ok(app.innerHTML.includes('>Resume</button>'));
+ click("pause-replay");
+ click("skip-replay");
+ assert.equal(JSON.stringify(s.combat),outcome);
+ assert.ok(!app.innerHTML.includes('data-act="pause-replay"'));
+ runUntil(()=>s.activeCountryId==="britain" || !!s.winner);
+ console.log("AI battle playback pauses, skips and resumes without a second roll");
+} else if(process.argv.includes("--all")) {
 for(const [eraId,era] of Object.entries(context.FLEras.ERAS)){
  const country=era.countries.find(c=>c.seat!==false).id;
  const target={dataset:{act:"era",era:eraId},closest(sel){return sel==="[data-act]"?this:null;}};
@@ -43,6 +76,7 @@ for(const [eraId,era] of Object.entries(context.FLEras.ERAS)){
  for(const c of era.countries.filter(c=>c.seat!==false && c.id!==country))handlers.change({target:{dataset:{field:"control",country:c.id},value:"human"}});
  click("start");const s=context.FAULTLINES.read();
  const start=s.activeCountryId;
+ if(s.awaitingSeat) click("take-seat",start);
  click("full-auto");
  for(let n=0;n<200 && queue.length;n++){
    const t=queue.shift();if(!t.cancel)t.fn();
@@ -57,6 +91,8 @@ if(full) handlers.change({target:{dataset:{field:"control",country:"france"},val
 click("start");
 const s=context.FAULTLINES.read();
 if(full){
+ assert.ok(s.awaitingSeat && !s.clock.deadline);
+ click("take-seat",s.activeCountryId);
  assert.ok(app.innerHTML.includes('data-act="full-auto"'));
  const initial=JSON.stringify(s);
  click("full-auto");
@@ -76,6 +112,7 @@ if(full){
   if(!t.cancel)t.fn();
  }
  assert.equal(s.activeCountryId,"france");
+ assert.ok(s.awaitingSeat && !s.clock.deadline);
  assert.equal(s.countries.britain.control,"human");
  assert.equal(s.countries.france.control,"human");
  assert.ok(!s.orderQueue.length && !s.engagement);

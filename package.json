@@ -3,7 +3,7 @@
   "private": true,
   "description": "FAULTLINES, a browser grand-strategy board game. No runtime dependencies.",
   "scripts": {
-    "test": "node test/rules.test.js && node test/table.test.js && node test/dispatch.test.js && node test/faultline.test.js && node test/turn-probe.js --full && node test/turn-probe.js --full --ship && node test/turn-probe.js --all && node test/motion.test.js && node test/turn-controls.test.js && node test/piece-orders.test.js",
+    "test": "node test/rules.test.js && node test/table.test.js && node test/dispatch.test.js && node test/faultline.test.js && node test/battle-board.test.js && node test/turn-probe.js --replay && node test/turn-probe.js --full && node test/turn-probe.js --full --ship && node test/turn-probe.js --all && node test/motion.test.js && node test/turn-controls.test.js && node test/piece-orders.test.js",
     "start": "python3 -m http.server 8765 --bind 127.0.0.1",
     "geography": "node tools/build-geography.js"
   }

@@ -8,13 +8,13 @@ There are no runtime dependencies. The rules live in plain JavaScript and do not
 
 On the Political map during Combat movement or Non-combat movement, click pieces from the same territory to build a group. Each click adds one unit of that type. Click again after the maximum to clear that type. Drag any selected piece onto a highlighted destination to stage the group. The Player board also lets you set quantities and pick a destination. Resolve the order to carry it out.
 
-Green arrows show moves and coral arrows show attacks. A blue plus means the unit needs company or transport. Gold ticks show selections, purple dots show staged orders, a dashed tick marks moved units and a dashed minus marks a blocked stack. A fraction shows unassigned units out of the total. Hover for the breakdown. A landing automatically reserves the required available transports.
+Green arrows show moves and coral arrows show attacks. A plus means the unit needs company or transport. Gold ticks show selections, dots show staged orders, a dashed tick marks moved units and a dashed minus marks a blocked stack. A fraction shows unassigned units out of the total. Hover for the breakdown. A landing automatically reserves the required available transports.
 
 Flagged bases appear with Sites enabled. When WebGL is unavailable, abbreviated counters take the place of the 3D models.
 
 ## Colours
 
-Open Colours on the start screen or the game toolbar. All 17 palettes work with all three presentations. Rustic atlas and Vellum add paper grain, a compass and ink lettering. The ocean, borders and labels continue across the wraparound map. The palette is local to this browser. During a campaign, select a country swatch to override its colour for that era. Reset restores the default palette and clears overrides for the current era. Supply and production retain their own scales.
+New browsers start with Rustic atlas. Open Colours on the start screen or the game toolbar. All 17 palettes work with all three presentations. Rustic atlas and Vellum add paper grain, a compass and ink lettering. The ocean, borders and labels continue across the wraparound map. The palette is local to this browser. During a campaign, select a country swatch to override its colour for that era. Reset restores the default palette and clears overrides for the current era. Supply and production retain their own scales.
 
 ## Admiralty and Faultlines
 
@@ -32,9 +32,25 @@ Political view animates a representative miniature of each moving type along its
 
 Open docs/Design-Review.html for the interactive game review. Run node test/audit.js 20 30 high for the revised simulation batch.
 
+## Battle board
+
+The battle board floats above the zoomed map. Drag Move to reposition it or drag the lower left corner to resize it. Compact and Minimise leave more of the map visible. Show board restores it. Close dismisses a result. AI battles play the recorded rounds automatically. Pause or Skip changes playback only.
+
+Each committed unit supplies one six-sided die. A stack shows up to three miniature models with its full count. Each die that meets or beats its target by rolling that number or lower scores one hit. Gold dice are hits. Dice are grouped by unit type. The felt tray keeps the previous round visible while the two sides plan the next one. Selecting a reinforcement updates the projected dice pool without moving it until the roll.
+
+Once losses are resolved and both sides still have pieces, a human on either side can open Retreat and choose a legal destination. The side staying behind gets one unanswered roll with its remaining pieces. The withdrawing side loses its weakest pieces first. Only survivors travel. Withdrawing defenders give up their position to an occupying force. Losing a capital can eliminate the country and transfer its remaining territories. The same unanswered roll applies when an automated attacker elects to retreat.
+
+## Friends and diplomacy
+
+Add human countries in setup and optionally name the players. Pass the table waits for the next player before starting their clock. Touch table enlarges controls and lets you tap a group and its destination to stage an order. Banter and map pins are shared locally.
+
+Under Diplomacy, offer another human a pact against a third country. The offer expires at the end of the recipient’s next turn. Acceptance grants a ceasefire, passage and shared strength for four combined partner turn endings. Each player has one free Pact guard against the named rival. This leaves faction victory conditions and existing wars with third parties unchanged. Concede requires confirmation and transfers the seat to AI if enabled, or leaves it dormant. The last human concession ends play.
+
+Feedback opens a separate private organiser test. Only the submission date, topic and message are stored in the reports table. No email is required. Private access requires sign-in. Public submissions are disabled.
+
 ## Command table
 
-Player board keeps purchases, orders and deployed units beside the map. Intelligence opens the field manual, country information and diplomacy. Map only expands the camera area. On narrow portrait displays the controls sit below the map. Clock settings are at the bottom of the Player board.
+Player board keeps purchases, orders and deployed units beside the map. Diplomacy opens the standings, treaties, concession controls and field manual. Map only expands the camera area. On narrow portrait displays the controls sit below the map. Clock settings are at the bottom of the Player board.
 
 On macOS, double-click Start-Faultlines.command to serve the game on a free local port. Save a JSON copy before closing since a different port uses a different browser save store. For a fixed port use npm start. To make a standalone edition run `node tools/standalone.js ../Faultlines.html`.
 

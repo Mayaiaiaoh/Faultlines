@@ -18,6 +18,7 @@
   const ui = {
     screen: "setup",
     setup: {
+      tableNames:{}, passTable:true,
       eraId: "1914",
       startYear: 1914,
       startSeason: 0,
@@ -56,7 +57,7 @@
     resumeError: "",
     map: { x: 0, y: 0, k: 1 },
     suppressMapClick: false,
-    display: { layer: "political", rail: true, allLanes: false, pieces: "single", names: true, lanes: true, grid: true, sites: true, camera: true, tilt: 0.22 },
+    display: { palette:"rustic", layer: "political", rail: true, allLanes: false, pieces: "single", names: true, lanes: true, grid: true, sites: true, camera: true, tilt: 0.22 },
     cameraHeld: false,
     frameOnDraw: null,
     casualtyPick: {},
@@ -78,7 +79,81 @@
   const MAP_MIN = 1;
   const MAP_MAX = 140;
 
+  let replayTimer;
+  function scheduleReplay() {
+    clearTimeout(replayTimer);
+    if (!ui.replay || ui.replayPaused) return;
+    replayTimer=setTimeout(()=>{
+      ui.replay.shift();
+      if (!ui.replay.length) return endReplay();
+      ui.frameOnDraw="battle";
+      draw();
+      scheduleReplay();
+    },state.mode==="timeline"?Math.max(900,2400/state.timeline.speed):2200);
+  }
+
+  function endReplay() {
+    clearTimeout(replayTimer);
+    ui.replay=null;
+    ui.replayPaused=false;
+    ui.battleMini=false;
+    draw();
+    pumpAi();
+  }
+
+  function observeAi(play) {
+    const frames=[];
+    const result=rules.watchAiBattles(state,play,frames);
+    if (frames.length && !state.engagement) {
+      ui.replay=frames;
+      ui.replayPaused=false;
+      ui.battleMini=false;
+      ui.battleResult=null;
+      ui.lastBattleSeq=state.combat?.seq;
+      ui.frameOnDraw="battle";
+      scheduleReplay();
+    }
+    return result;
+  }
+
+  function fitBoard(board) {
+    if (!board || board.classList.contains("folded")) return;
+    const frame=board.parentElement;
+    const w=frame.clientWidth-14,h=frame.clientHeight-14;
+    const r=ui.boardBox||{};
+    const width=Math.min(w,r.width||(ui.compactBattle?420:Math.min(616,Math.max(425,w*.56))));
+    board.style.width=width+"px";
+    board.style.height=Math.min(h,r.height||(ui.compactBattle?320:535))+"px";
+    board.style.left=Math.max(7,Math.min(w-width+7,r.x??w-width+7))+"px";
+    board.style.top=Math.max(7,Math.min(h-board.offsetHeight+7,r.y??7))+"px";
+  }
+
+  function bindBoard(board) {
+    fitBoard(board);
+    board.onpointerdown=event=>{
+      const resize=event.target.closest("[data-resize-board]");
+      if (event.button!==0 || !(resize || event.target.closest("[data-drag-board]"))) return;
+      event.preventDefault();
+      const handle=event.target;
+      handle.setPointerCapture(event.pointerId);
+      const x=board.offsetLeft,y=board.offsetTop,width=board.offsetWidth,height=board.offsetHeight;
+      handle.onpointermove=move=>{
+        if (event.pointerId!==move.pointerId) return;
+        const dx=move.clientX-event.clientX,dy=move.clientY-event.clientY;
+        ui.boardBox=resize?{x:x+width-Math.max(310,Math.min(x+width-7,width-dx)),y,
+          width:Math.max(310,Math.min(x+width-7,width-dx)),
+          height:Math.max(210,Math.min(board.parentElement.clientHeight-y-7,height+dy))}:
+          {x:x+dx,y:y+dy,width,height};
+        fitBoard(board);
+      };
+      handle.onlostpointercapture=()=>{handle.onpointermove=null;};
+    };
+  }
+
   function halt() {
+    clearTimeout(replayTimer);
+    ui.replay=null;
+    ui.battleMini=false;
     ui.fullAuto = null;
     ui.routesFor = "";
     ui.lastJourney = 0;
@@ -97,7 +172,7 @@
     clearInterval(timelineHandle);
     clockHandle = null;
     timelineHandle = null;
-    if (!state || ui.screen !== "game" || state.engagement) return;
+    if (!state || ui.replay || state.awaitingSeat || ui.screen !== "game" || state.engagement) return;
     if (state.mode === "turn" && state.settings.clockEnabled && !(state.winner && !state.winner.continued)) {
       const active = state.countries[state.activeCountryId];
       if (active && active.control === "human") clockHandle = setInterval(tickClock, 1000);
@@ -113,7 +188,7 @@
     const log = document.getElementById("log-list");
     const board = document.querySelector(".board-scroll");
     const folds = new Map();
-    document.querySelectorAll(".stage details").forEach(function (el) {
+    document.querySelectorAll(".stage details:not(.retreat-options)").forEach(function (el) {
       if (el.firstElementChild) folds.set(el.firstElementChild.textContent, el.open);
     });
     return { side: side ? side.scrollTop : 0, log: log ? log.scrollTop : 0,
@@ -125,7 +200,7 @@
     const log = document.getElementById("log-list");
     const board = document.querySelector(".board-scroll");
     if (!board || board.dataset.context === saved.context) {
-      document.querySelectorAll(".stage details").forEach(function (el) {
+      document.querySelectorAll(".stage details:not(.retreat-options)").forEach(function (el) {
         const label = el.firstElementChild && el.firstElementChild.textContent;
         if (saved.folds.has(label)) el.open = saved.folds.get(label);
       });
@@ -292,7 +367,7 @@
     const options=rules.fieldOrders(state,from,ui.pick);
     const count=Object.keys(options).length;
     ui.notice=!total ? "Selection cleared." : total+" selected in "+state.territories[from].name+". "+
-      (count ? count+" destination"+(count===1?"":"s")+". Drag a selected piece to stage the group." :
+      (count ? count+" destination"+(count===1?"":"s")+(ui.display.touch ? ". Tap a destination or use the list." : ". Drag a selected piece to stage the group.") :
         "No shared destination. Check transport or change the group.");
     draw();
   }
@@ -367,6 +442,7 @@
     const unitName = spec ? spec.name : drag.unit;
     const amount = Math.max(1, drag.amount | 0);
     if (nudged < 8 && !drag.place && !drag.card) {
+      if (ui.touchOrders?.[drag.from]) {ui.touchTarget=drag.from;draw();return;}
       pickPiece(drag.from,drag.unit);
       return;
     }
@@ -479,7 +555,7 @@
     let drag = null;
     let pinch = null;
 
-    const controls = ".zoom-bar, .inspect-hud, .battle-overlay, .map-menu";
+    const controls = ".zoom-bar, .inspect-hud, .battle-overlay, .map-menu, .touch-order";
     const readout = frame.querySelector(".atlas-readout");
     function resetReadout() {
       if (readout) readout.hidden = true;
@@ -764,8 +840,75 @@
     animateCamera(frameTarget(unique));
   }
 
+  // Render the map meshes once per type and side, without another WebGL context.
+  const portraits=new Map();
+  function casting(id,defending) {
+    const key=id+":"+defending;
+    if (portraits.has(key)) return portraits.get(key);
+    const mesh=window.FLUnitModels.constructors[id]();
+    const canvas=document.createElement("canvas");
+    canvas.width=160; canvas.height=112;
+    const ctx=canvas.getContext("2d");
+    function project(x,y,z) {
+      const depth=-.4*x+.916*z;
+      return [.916*x+.4*z,.44*depth-.898*y,.44*y+.898*depth];
+    }
+    const vertices=[], faces=[];
+    let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity;
+    for(let i=0;i<mesh.positions.length;i+=3) {
+      const v=project(...mesh.positions.subarray(i,i+3));
+      left=Math.min(left,v[0]);right=Math.max(right,v[0]);
+      top=Math.min(top,v[1]);bottom=Math.max(bottom,v[1]);
+      vertices.push(v);
+    }
+    const scale=Math.min(154/(right-left),106/(bottom-top));
+    ctx.translate(80,56);
+    ctx.scale(defending?-scale:scale,scale);
+    ctx.translate(-(right+left)/2,-(top+bottom)/2);
+    ctx.lineWidth=.65/scale;
+    for(let i=0;i<vertices.length;i+=3) {
+      const normal=project(...mesh.normals.subarray(i*3,i*3+3));
+      const light=.58+.65*Math.max(0,-.45*normal[0]-.7*normal[1]+.55*normal[2]);
+      const tint=mesh.tints[i];
+      const rgb=tint>3.5?[255,240,198]:tint>2.5?[63,42,29]:tint>1.5?[193,139,67]:
+        defending?(tint>.5?[134,146,69]:[218,219,148]):(tint>.5?[185,66,31]:[250,152,93]);
+      faces.push({i,depth:vertices[i][2]+vertices[i+1][2]+vertices[i+2][2],ink:"rgb("+rgb.map(c=>Math.round(c*light)).join(",")+")"});
+    }
+    for(const {i,ink} of faces.sort((a,b)=>a.depth-b.depth)) {
+      ctx.fillStyle=ctx.strokeStyle=ink;
+      ctx.beginPath();
+      for(let j=i;j<i+3;j++) ctx.lineTo(vertices[j][0],vertices[j][1]);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
+    portraits.set(key,canvas);
+    return canvas;
+  }
+
+  let lastThrow=null;
+  function paintBattle() {
+    const board=document.getElementById("battle-overlay");
+    if (!board) return;
+    bindBoard(board);
+    for (const node of board.querySelectorAll("[data-casting]")) {
+      const id=node.dataset.casting;
+      if (Object.hasOwn(window.FLUnitModels.constructors,id))
+        node.getContext("2d").drawImage(casting(id,!!node.closest(".defender")),0,0);
+    }
+    const item=state.engagement||ui.replay?.[0]||state.combat;
+    const rolls=item?.attackRolls?.length?item.attackRolls:item?.defenceRolls;
+    const tray=board.querySelector(".dice-tray");
+    if (tray && rolls?.length && rolls!==lastThrow) {
+      tray.classList.add("toss");
+      const region=tray.parentElement;
+      const offset=tray.getBoundingClientRect().top-region.getBoundingClientRect().top;
+      if (offset+tray.offsetHeight>region.clientHeight)
+        region.scrollTop=Math.min(offset,offset+tray.offsetHeight-region.clientHeight+12);
+    }
+    lastThrow=rolls;
+  }
+
   function frameBattle() {
-    const id = (state.engagement || state.combat)?.toId;
+    const id = (state.engagement || ui.replay?.[0] || state.combat)?.toId;
     const frame = document.querySelector(".map-frame");
     const svg = mapSvgEl();
     if (!id || !frame || !svg) return;
@@ -776,7 +919,7 @@
     if (!scale) return;
     const zoom = target.k > 8 ? target.k : 4.1;
     const centerX = view.x + view.w/2, centerY = view.y + view.h/2;
-    const dx = frame.clientWidth >= 720 ? -183 : 0;
+    const dx = frame.clientWidth >= 720 ? -Math.min(315,frame.clientWidth*.36) : 0;
     const dy = frame.clientWidth >= 720 ? 0 : -frame.clientHeight * 0.29;
     animateCamera({k:zoom, x:centerX - (centerX-target.x)*zoom/target.k + dx/scale,
       y:centerY - (centerY-target.y)*zoom/target.k + dy/scale});
@@ -808,15 +951,29 @@
   }
 
   function draw() {
+    document.body.dataset.touch=ui.display.touch ? "on" : "off";
+    if (state?.awaitingSeat && ui.screen==="game") {
+      const field=document.getElementById("table-message");
+      const speaker=document.getElementById("chat-seat")?.value;
+      if (field && speaker) ui.drafts[speaker]=field.value;
+      stopCamera();
+      pieceDrag=null;
+      ui.modal=null;
+      ui.inspectOpen=false;
+      ui.suppressMapClick=false;
+      document.getElementById("app").innerHTML=renderApi.passScreen(state);
+      syncLoops();
+      return;
+    }
     if (state) syncJourneys();
     if (state && ui.seenActive !== state.activeCountryId) {
       const previous = ui.seenActive;
       ui.seenActive = state.activeCountryId;
       ui.pick={};
       ui.clockChoice=0;
-      if (ui.modal==="skip") ui.modal=null;
+      if (["skip","concede"].includes(ui.modal)) ui.modal=null;
       ui.inspectId = state.activeCountryId;
-      ui.privacyAck = "";
+      ui.privacyAck = state.settings.passTable && state.countries[state.activeCountryId]?.control==="human" ? state.activeCountryId : "";
       ui.highlightType = "";
       if (previous && !ui.cameraHeld && !state.engagement && !Array.isArray(ui.frameOnDraw)) ui.frameOnDraw = "turn";
     }
@@ -825,6 +982,7 @@
       ui.battlePlans = {};
       ui.rollGuard = "";
       if (state.engagement) {
+        ui.battleMini=false;
         ui.openedManual = true;
         ui.mapMenu = false;
         ui.inspectOpen = false;
@@ -860,6 +1018,12 @@
         if (t.ownerId===state.activeCountryId) ui.fieldStatus[t.id]=rules.fieldStatus(state,t.id);
       }
     }
+    ui.touchOrders=null;
+    if (state && ui.display.touch && ui.fieldStatus[ui.selectedId] && ui.display.layer==="political" &&
+        Object.values(ui.pick||{}).some(n=>n>0)) {
+      ui.touchOrders=rules.fieldOrders(state,ui.selectedId,ui.pick);
+    }
+    if (!ui.touchOrders?.[ui.touchTarget]) ui.touchTarget="";
     const saved = capture();
     const presentation = state ? state.presentation : ui.setup.presentation;
     const mode = ["anime","admiralty"].includes(presentation) ? presentation : "board";
@@ -880,6 +1044,9 @@
         } else {
           app.innerHTML = renderApi.game(state, ui);
           document.getElementById("table-surface").dataset.session = String(session);
+          const field=document.getElementById("table-message");
+          const speaker=document.getElementById("chat-seat")?.value;
+          if (field && ui.drafts?.[speaker]) field.value=ui.drafts[speaker];
         }
       } else app.innerHTML = renderApi.setup(ui);
       const slot = document.getElementById("map-slot");
@@ -887,6 +1054,7 @@
         if (held) slot.appendChild(held);
         else slot.innerHTML = renderApi.mapSvg(state);
         renderApi.paintMap(slot.querySelector("#world-map"), state, ui);
+        paintBattle();
         bindMap(slot.parentNode);
         applyMapView();
         if (ui.frameOnDraw) {
@@ -934,16 +1102,26 @@
     event.preventDefault();
     const field = document.getElementById("table-message");
     const speaker = document.getElementById("chat-seat").value;
-    const text = field.value.trim().slice(0,240);
+    sendLine(speaker,field.value,"",true);
+  }
+
+  function sendLine(speaker,raw,where,typed) {
+    if (!state || state.awaitingSeat) return;
+    const field=document.getElementById("table-message");
+    const text = raw.trim().slice(0,240);
     const seat = renderApi.chatSeats(state).find(function (s) { return s.id === speaker; });
     if (!text || !seat) return;
     state.tableChat = (state.tableChat || []).slice(-79);
-    state.tableChat.push({ name: seat.name, text: text });
+    const pin=where && Object.hasOwn(state.territories,where) ? {where} : {};
+    state.tableChat.push({ name: seat.name, text, round:state.round, ...pin });
     const history = document.getElementById("chat-history");
     history.innerHTML = renderApi.chatEntries(state);
     history.scrollTop = 0;
-    field.value = "";
-    field.focus({ preventScroll: true });
+    if (typed) {
+      field.value = "";
+      delete ui.drafts[speaker];
+      if (!ui.display.touch) field.focus({ preventScroll: true });
+    }
     autosave();
     refreshFeed();
   }
@@ -972,6 +1150,12 @@
   function adopt(next) {
     halt();
     state = next;
+    ui.seenActive=null;
+    ui.drafts={};
+    ui.touchTarget="";
+    ui.pick={};
+    ui.destId="";
+    ui.inspectOpen=false;
     ui.screen = "game";
     ui.tablePanel = null;
     ui.openBattle = null;
@@ -1001,6 +1185,8 @@
   function buildSetup() {
     const setup = ui.setup;
     return {
+      passTable:setup.passTable && Object.keys(setup.countryControl).some(id=>id!==setup.playerCountryId && setup.countryControl[id]==="human"),
+      tableNames:setup.tableNames,
       eraId: setup.eraId,
       mode: setup.mode,
       role: setup.role,
@@ -1126,7 +1312,7 @@
   }
 
   function pumpAi() {
-    if (!state || state.engagement || state.mode !== "turn" || ui.screen !== "game" || pumping) return;
+    if (!state || ui.replay || state.awaitingSeat || state.engagement || state.mode !== "turn" || ui.screen !== "game" || pumping) return;
     if (state.winner && !state.winner.continued) return;
     const current = state.countries[state.activeCountryId];
     const auto = ui.fullAuto;
@@ -1159,7 +1345,7 @@
       if (!action || action.type === "endTurn") action={type:"advancePhase",countryId:id};
       if (action.type === "attack") action={...action,autoResolve:true};
       const opts={fromAi:true,interactive:true};
-      let result=rules.applyAction(state,action,rng,opts);
+      let result=observeAi(()=>rules.applyAction(state,action,rng,opts));
       if (!result.ok) {
         if (auto) {
           if (queued) state.orderQueue.unshift(original);
@@ -1178,10 +1364,10 @@
       }
       ui.hideSeq=0;
       const moved = ["move","attack"].includes(action.type);
-      if (moved && !ui.cameraHeld && !state.engagement) ui.frameOnDraw=[action.fromId,action.toId];
+      if (moved && !ui.replay && !ui.cameraHeld && !state.engagement) ui.frameOnDraw=[action.fromId,action.toId];
       const silent = action.type==="advancePhase" && !handoff && !state.winner && !state.engagement;
       if (!silent) {autosave();draw();}
-      if (state.engagement || state.winner && !state.winner.continued) return;
+      if (ui.replay || state.engagement || state.winner && !state.winner.continued) return;
       pumping = true;
       aiHandle=setTimeout(()=>{
         if (token!==session) return;
@@ -1193,7 +1379,7 @@
   }
 
   function tickClock() {
-    if (!state || state.engagement || state.mode !== "turn" || !state.settings.clockEnabled) return;
+    if (!state || ui.replay || state.awaitingSeat || state.engagement || state.mode !== "turn" || !state.settings.clockEnabled) return;
     const active = state.countries[state.activeCountryId];
     if (!active || active.control !== "human" || active.inactive) return;
     if (state.clock && state.clock.deadline) {
@@ -1210,7 +1396,7 @@
       return;
     }
     if (state.clock && state.clock.remaining <= 0) {
-      if (ui.modal==="skip") ui.modal=null;
+      if (["skip","concede"].includes(ui.modal)) ui.modal=null;
       if (ui.fullAuto) stopAuto("Clock expired.");
       rules.applyClockExpiry(state, rng, function (current, id) {
         const doctrine = (current.countries[id] && current.countries[id].doctrine) || "defensive";
@@ -1241,10 +1427,10 @@
   }
 
   function tickTimeline() {
-    if (!state || state.engagement || !state.timeline.playing) return;
-    rules.advanceTimeline(state, rng, function (current, id) {
+    if (!state || ui.replay || state.engagement || !state.timeline.playing) return;
+    observeAi(()=>rules.advanceTimeline(state, rng, function (current, id) {
       return ai.chooseAction(current, id, ai.consult(current, id, rng));
-    }, true);
+    }, true));
     ui.hideSeq = 0;
     autosave();
     draw();
@@ -1273,6 +1459,7 @@
       ui.setup.strategistCountryId = playable[0].id;
     }
     ui.setup.countryControl = {};
+    ui.setup.tableNames={};
     ui.setup.startYear = era.startYear;
     ui.setup.startSeason = era.fixedSeason != null ? era.fixedSeason : 0;
     ui.diploFaction = era.countries[0].factionId;
@@ -1297,11 +1484,41 @@
       draw();
       return;
     }
+    const chatAction=event.target.closest("[data-act]");
+    const social=chatAction?.dataset.act;
+    const list=document.getElementById("banter-list");
+    if (list && social==="banter") {
+      list.hidden=!list.hidden;
+      document.querySelector(".banter-open").setAttribute("aria-expanded",String(!list.hidden));
+      if (!list.hidden) list.querySelector(".banter-lines").innerHTML=renderApi.banter(state,ui);
+      return;
+    }
+    if (list && !list.hidden) {
+      list.hidden=true;
+      document.querySelector(".banter-open").setAttribute("aria-expanded","false");
+      if (social==="say") {
+        sendLine(document.getElementById("chat-seat").value,chatAction.dataset.line,chatAction.dataset.where,false);
+        return;
+      }
+    }
+    if (social==="chat-pin" && state?.territories[chatAction.dataset.id]) {
+      const id=chatAction.dataset.id;
+      frameIds([id]);
+      const region=document.querySelector('.territory[data-id="'+id+'"]');
+      if (region) {
+        region.classList.add("chat-focus");
+        setTimeout(()=>region.classList.remove("chat-focus"),3200);
+      }
+      return;
+    }
     if (event.target.closest("#table-compose, .dispatch-log")) return;
     const node = event.target.closest("[data-act]");
     if (!node) {
-      if (event.target.closest(".dispatch, .map-menu, .inspect-hud, .battle-overlay, .zoom-bar")) return;
+      if (event.target.closest(".dispatch, .map-menu, .inspect-hud, .battle-overlay, .zoom-bar, .touch-order")) return;
       const territoryId = territoryIdAt(event.clientX, event.clientY);
+      if (territoryId && ui.touchOrders?.[territoryId]) {
+        ui.touchTarget=territoryId;draw();return;
+      }
       if (territoryId && state && ui.screen === "game") {
         openInspect(territoryId);
         draw();
@@ -1314,6 +1531,59 @@
       return;
     }
     const act = node.dataset.act;
+    if (act==="pause-replay" && ui.replay) {
+      ui.replayPaused=!ui.replayPaused;draw();scheduleReplay();return;
+    }
+    if (act==="skip-replay" && ui.replay) { endReplay();return; }
+    if (act==="fold-battle") { ui.battleMini=!ui.battleMini;draw();return; }
+    if (act==="size-battle") { ui.compactBattle=!ui.compactBattle;ui.boardBox=null;draw();return; }
+    if (act==="concede" && state && !ui.fullAuto && rules.turnControl(state).ok) {
+      ui.modal="concede";draw();document.querySelector(".skip-sheet [data-act=close-modal]")?.focus();return;
+    }
+    if (act==="confirm-concede" && state && ui.modal==="concede" && !ui.fullAuto) {
+      ui.modal=null;
+      const result=rules.concede(state,node.dataset.country);
+      if (result.ok) {autosave();adopt(state);}
+      else {ui.notice=result.reason;draw();}
+      return;
+    }
+    if (act==="pact" && state && !ui.fullAuto) {
+      const result=rules.pactAction(state,state.activeCountryId,node.dataset.verb,
+        document.querySelector('[data-field="partner"]')?.value,document.getElementById("pact-rival")?.value);
+      ui.notice=result.ok ? state.log.at(-1).text : result.reason;
+      if (result.ok) autosave();
+      draw();return;
+    }
+    if (act==="take-seat" && state && rules.acceptSeat(state,node.dataset.country)) {
+      ui.privacyAck=state.activeCountryId;
+      ui.selectedId=state.countries[state.activeCountryId].capital;
+      ui.cameraHeld=false;
+      ui.tablePanel="board";
+      ui.pick={};
+      ui.destId="";
+      ui.notice="";
+      ui.frameOnDraw="turn";
+      autosave();draw();return;
+    }
+    if (act==="drop-seat") {
+      delete ui.setup.countryControl[node.dataset.country];
+      delete ui.setup.tableNames[node.dataset.country];
+      draw();return;
+    }
+    if (act==="touch-mode") {
+      ui.display.touch=!ui.display.touch;
+      saveDisplay();draw();return;
+    }
+    if (act==="touch-clear") {
+      ui.pick={};ui.touchTarget="";ui.notice="Selection cleared.";draw();return;
+    }
+    if (act==="touch-stage" && state && !ui.fullAuto) {
+      const order=rules.fieldOrders(state,ui.selectedId,ui.pick)[ui.touchTarget];
+      if (order) issue({countryId:state.activeCountryId,type:order.kind,fromId:ui.selectedId,
+        toId:order.toId,selection:order.selection},{stage:true});
+      else {ui.notice="That order is no longer available.";draw();}
+      return;
+    }
     if (act === "close-modal" && ui.modal==="colours") {
       ui.modal=null;draw();document.querySelector(".colour-open")?.focus();return;
     }
@@ -1591,7 +1861,8 @@
       const active = state.countries[state.activeCountryId];
       if (active && active.control === "human") ui.notice = "It is still a human turn.";
       else {
-        ai.runAiTurn(state, rng);
+        if (ui.replay) return;
+        observeAi(()=>ai.runAiTurn(state, rng));
         ui.hideSeq = 0;
         autosave();
       }
@@ -1661,7 +1932,7 @@
       }, 350);
       return;
     } else if (act === "retreat" && state && state.engagement) {
-      issue({ type: "retreat", countryId: state.engagement.countryId, toId: node.dataset.to });
+      issue({ type: "retreat", countryId: node.dataset.country || state.engagement.countryId, toId: node.dataset.to });
       return;
     } else if (act === "auto-resolve" && state && state.engagement) {
       issue({ type: "autoResolve", countryId: state.engagement.countryId });
@@ -1888,9 +2159,25 @@
       draw();
       return;
     }
-    if (!field) return;
+    if (!field || field==="table-name") return;
+    if (field==="partner") {ui.partner=event.target.value;draw();return;}
+    if (field==="touch-target") {ui.touchTarget=event.target.value;draw();return;}
+    if (field==="pass-table") {ui.setup.passTable=event.target.checked;return;}
+    if (field==="add-seat" && event.target.value) {
+      const id=event.target.value;
+      ui.setup.countryControl[id]="human";
+      draw();
+      document.querySelector('[data-field="table-name"][data-country="'+id+'"]')?.focus();
+      return;
+    }
     if (field === "battle-plan" && state?.engagement) {
-      ui.battlePlans[event.target.dataset.side] = event.target.value;
+      const side=event.target.dataset.side;
+      ui.battlePlans[side] = event.target.value;
+      const board=document.getElementById("battle-overlay");
+      const scroll=board.querySelector(".board-contents").scrollTop;
+      draw();
+      document.querySelector(".board-contents").scrollTop=scroll;
+      document.querySelector('[data-field="battle-plan"][data-side="'+side+'"]')?.focus({preventScroll:true});
       return;
     }
     if (field === "routes-for" && state) {
@@ -1970,6 +2257,10 @@
   }
 
   function onInput(event) {
+    if (event.target.dataset?.field==="table-name") {
+      ui.setup.tableNames[event.target.dataset.country]=event.target.value;
+      return;
+    }
     if (event.target.id === "amount") {
       ui.amount = Number(event.target.value) || 1;
       const label = document.getElementById("amount-label");
@@ -1988,7 +2279,12 @@
   }
 
   function onKey(event) {
+    if (state?.awaitingSeat) return;
+    if (event.key==="Escape" && document.getElementById("banter-list")?.hidden===false) {
+      document.querySelector(".banter-open").click();return;
+    }
     if (event.target.closest?.(".dispatch")) return;
+    if (event.key==="Escape" && ui.modal==="concede") {ui.modal=null;draw();return;}
     if (event.key==="Escape" && ui.modal==="skip") {
       ui.modal=null;draw();document.querySelector("[data-act=skip-turn]")?.focus();return;
     }
@@ -2049,7 +2345,8 @@
     try {
       const raw = JSON.parse(localStorage.getItem(DISPLAY_KEY) || "null");
       if (!raw || typeof raw !== "object") return;
-      ui.display.palette = renderApi.paletteId(raw);
+      ui.display.touch = raw.touch===true;
+      ui.display.palette = raw.palette ? renderApi.paletteId(raw) : "rustic";
       ui.display.colours = Object.fromEntries(Object.entries(raw.colours||{}).filter(([k,v])=>/^\d{4}\/[a-z0-9-]+$/i.test(k) && /^#[0-9a-f]{6}$/i.test(v)));
       ui.display.pieces = raw.pieces === "many" ? "many" : "single";
       ui.display.layer = ["strength","supply","production"].includes(raw.layer) ? raw.layer : "political";
@@ -2173,7 +2470,7 @@
     app.addEventListener("input", onInput);
     document.addEventListener("keydown", onKey);
     window.addEventListener("resize", function () {
-      if (state && ui.screen === "game") applyMapView();
+      if (state && ui.screen === "game") {fitBoard(document.getElementById("battle-overlay"));applyMapView();}
     });
     const saved = peekSave();
     ui.resumeOk = !!saved.ok;

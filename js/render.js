@@ -201,7 +201,7 @@
     fjord:["Fjord","#102844","#3089cc","#ec8432","#828da1","#39ab92","#c87aca"],
     lagoon:["Lagoon","#043b43","#05aa9c","#f17162","#9d9569","#9489ec","#e5af3a"],
     dusk:["Dusk","#251d43","#9883ee","#ed9857","#909bb0","#de6497","#40bece"],
-    rustic:["Rustic atlas","#886442","#71826b","#af5833","#ceb278","#548586","#9d745d"],
+    rustic:["Rustic atlas","#886442","#747336","#b34f32","#d39a40","#854856","#825a36"],
     vellum:["Vellum","#736452","#a68151","#845649","#d3b57a","#82907b","#796584"],
     indigo:["Indigo ink","#151e42","#5c86c8","#e0a046","#9392a9","#539288","#be749e"],
     copper:["Copperplate","#302321","#50a598","#d97143","#ab9667","#8289ae","#b86d83"],
@@ -236,7 +236,7 @@
     if (!country) return "#d9d3c6";
     const ink=countryInk(state,country,ui);
     const style=paletteId(ui?.display);
-    if (style==="rustic" || style==="vellum") return mix(ink,"#f5dba4",style==="rustic" ? .36 : .55);
+    if (style==="rustic" || style==="vellum") return mix(ink,"#f5dba4",style==="rustic" ? .22 : .55);
     if (ink) return mix(ink,"#fff6df",style==="signal" ? .08 : .32);
     return mix(fillFor(state,country,ui),state.presentation==="admiralty" ? "#f6e6bf" : "#f6f1e6",state.presentation==="admiralty" ? .69 : .58);
   }
@@ -244,7 +244,7 @@
     return '<span class="colour-chips" aria-hidden="true">'+palettes[key].slice(1,6).map(c=>'<i style="background:'+c+'"></i>').join("")+'</span>';
   }
   function colourButton(ui) {
-    return '<button class="btn-quiet colour-open" data-act="colours">'+chips(paletteId(ui.display))+'Colours</button>';
+    return '<button class="btn-quiet colour-open" data-act="colours">'+chips(paletteId(ui.display))+'Colours</button><a class="btn-quiet feedback-link" target="_blank" rel="noopener noreferrer" title="Private feedback test · organiser only" href="https://faultlines-table-feedback.earnestspoonbill32.chatgpt.site">Feedback · Private</a>';
   }
   function paletteChart(key) {
     const [,water,a,b,c,d]=palettes[key];
@@ -870,18 +870,19 @@
       const sea = state.board && state.board.kind && state.board.kind[id] === "sea";
       const unheld = !owner || t.ownerId === "open";
       const supplied = !unheld && rules.inSupply(state, id);
-      let fill = sea ? "#22536e" : landFill(state, owner, ui);
+      const rustic=paletteId(ui?.display)==="rustic";
+      let fill = sea ? (rustic?"#967347":"#22536e") : landFill(state, owner, ui);
       let badge = "";
       if (layer === "strength") {
         badge = strength;
-        if (!known) fill = "#657680";
+        if (!known) fill = rustic?"#887358":"#657680";
       } else if (layer === "supply") {
         badge = unheld ? "–" : supplied ? "✓" : "×";
-        fill = unheld ? "#516674" : supplied ? "#549988" : "#ca745b";
+        fill = unheld ? (rustic?"#806850":"#516674") : supplied ? (rustic?"#878644":"#549988") : "#ca745b";
       } else if (layer === "production") {
         const amount = Math.max(0, t.production | 0);
         badge = String(amount);
-        fill = ["#556673","#8f9881","#d3b66e","#f2cf83","#ffebac"][Math.min(amount,4)];
+        fill = [rustic?"#765a3e":"#556673","#8f9881","#d3b66e","#f2cf83","#ffebac"][Math.min(amount,4)];
       }
       cells[id] = {
         fill: fill, badge: badge, strength: strength,
@@ -1001,8 +1002,10 @@
       node.classList.toggle("selected", id === selected);
       node.classList.toggle("interest", !!bright[id] && id !== selected);
       node.classList.toggle("quiet", !bright[id]);
-      node.classList.toggle("legal-move", !!moves[id]);
-      node.classList.toggle("legal-attack", !!attacks[id]);
+      node.classList.toggle("touch-choice", !!ui.touchOrders?.[id]);
+      node.classList.toggle("touch-target", !!ui.touchTarget && ui.touchTarget===id);
+      node.classList.toggle("legal-move", ui.touchOrders ? ui.touchOrders[id]?.kind==="move" : !!moves[id]);
+      node.classList.toggle("legal-attack", ui.touchOrders ? ui.touchOrders[id]?.kind==="attack" : !!attacks[id]);
       node.classList.toggle("type-source", !!typeHere[id]);
       node.classList.toggle("type-dest", !!typeMove[id]);
       node.classList.toggle("type-attack", !!typeAttack[id]);
@@ -1149,8 +1152,56 @@
     return total;
   }
 
+  function diceCount(n) { return n+(n===1?" die":" dice"); }
+
+  function battleRanks(bag,pool,side,loss) {
+    const troops=pool?.bag||bag||{};
+    const rows=Object.keys({...troops,...loss}).map(id=>{
+      const spec=specById(id);
+      const n=troops[id]||0, lost=loss?.[id]||0;
+      if (!spec || !(n+lost)) return "";
+      const need=pool ? Math.min(6,spec[side==="attacker"?"attack":"defence"]+pool.mod) : null;
+      return '<div class="rank"><span class="castings'+(n?'':' fallen')+'">'+
+        ('<canvas width="160" height="112" aria-hidden="true" data-casting="'+esc(id)+'"></canvas>').repeat(Math.min(n||1,3))+
+        '</span><span>'+esc(spec.name)+' × '+n+
+        (pool?.join===id?' <em>+1 included</em>':'')+(lost?' <em>−'+lost+' lost</em>':'')+'</span>'+
+        (pool?'<strong>'+(need>0?'Hit ≤ '+need:'No hit')+'</strong>':'')+'</div>';
+    }).join("");
+    return '<div class="ranks">'+(rows||"No pieces left")+'</div>';
+  }
+
+  function diceTray(e,pools) {
+    function lane(side,rolls,hits) {
+      const groups=new Map();
+      for (const r of rolls||[]) {
+        if (!groups.has(r.id)) groups.set(r.id,[]);
+        groups.get(r.id).push(r);
+      }
+      const name=side==="attacker"?"Attack":"Defence";
+      const count=rolls?.length||0;
+      if (e.withdrawal?.side===side) return '<section class="lane '+side+'"><h4>'+name+' · Retreat</h4>No return roll</section>';
+      const total=count||unitsCount(pools?.[side].bag||{});
+      let html='<section class="lane '+side+'"><h4>'+name+' · '+diceCount(total)+
+        (count?'<strong>'+hits+(hits===1?' hit':' hits')+'</strong>':'')+'</h4>';
+      for (const group of groups.values()) {
+        html+='<div class="throw"><span>'+esc(group[0].name)+' · '+(group[0].need?'≤ '+group[0].need:'No hit')+'</span><div class="landing">';
+        group.forEach((r,i)=>{
+          html+='<div class="cube '+(r.hit?'success':'miss')+'" style="--delay:'+Math.min(i*55,340)+'ms">'+
+            die(r.roll,r.hit?"Hit":"Miss")+'</div>';
+        });
+        html+='</div></div>';
+      }
+      if (!count) html+='<div class="landing empty" aria-hidden="true">'+'<i></i>'.repeat(Math.min(total,10))+(total>10?'+'+(total-10):'')+'</div>';
+      return html+'</section>';
+    }
+    return '<section class="dice-tray" aria-label="Battle dice" aria-live="polite"><div class="tray-label">'+
+      (e.withdrawal?'Retreat · Unanswered roll':e.round?'Round '+e.round+' · Dice landed':'Dice tray · One die per piece')+'</div><div class="opponents">'+
+      lane("attacker",e.attackRolls,e.attackHits)+lane("defender",e.defenceRolls,e.defenceHits)+'</div></section>';
+  }
+
   function battleBody(state, ui) {
     const e = state.engagement;
+    const pools=rules.battlePools(state,ui.battlePlans);
     const next = e.round + 1;
     const pending = e.pending;
     const attacker = state.countries[e.countryId];
@@ -1165,15 +1216,23 @@
         ? '<select data-field="battle-plan" data-side="' + side + '" aria-label="' + esc(country.name) + ' battle order">' +
           choices.map(c => '<option value="' + esc(c.id) + '"' + (plan === c.id ? " selected" : "") + '>' + esc(c.label) + '</option>').join("") + '</select>'
         : "";
+      const routes=human && e.status==="decision" ? rules.retreatOptions(state,e,side) : [];
+      const retreat=routes.length?'<details class="retreat-options"><summary>Retreat…</summary><p>The other side rolls once. You cannot fire back. Weakest pieces are lost first.'+
+        (side==="defender"?(country.capital===e.toId?' Leaving your capital risks conquest and the loss of all remaining territories.':' You give up the position.'):'')+'</p>'+routes.map(o=>
+          '<button class="btn" data-act="retreat" data-country="'+esc(country.id)+'" data-to="'+esc(o.id)+'">Retreat to '+esc(o.name)+'</button>').join("")+'</details>':
+        human && e.status==="decision"?'<small>No retreat route</small>':"";
       return '<section class="front-side ' + side + '"><small>' + (side === "attacker" ? "Attacking" : "Defending") +
         (human ? " · Human" : " · " + esc(controlWord(country))) + (arrivals ? " · +" + arrivals + " arrived" : "") +
-        '</small><h3>' + esc(country.name) + '<b>' + unitsCount(bag) + '</b></h3><p>' + esc(stackLabel(bag) || "No units") + '</p>' + orders + '</section>';
+        '</small><h3>' + esc(country.name) + '<b>' + (pools?diceCount(unitsCount(pools[side].bag)):unitsCount(bag)+" left") + '</b></h3>' +
+        battleRanks(bag,pools?.[side],side,e[side+"Loss"]) + orders + retreat + '</section>';
     }
     const contested = e.faultline || e.round > 1;
-    let html = '<header class="front-title"><div><small>' + (contested ? "Faultline" : "Engagement") + ' · Round ' + (pending ? e.round : next) +
-      '</small><h2>' + esc(state.territories[e.toId].name) + '</h2></div><button class="btn" data-act="focus-battle">Locate</button></header>';
+    let html = '<header class="front-title"><div><small>Battle board · ' + (contested ? "Faultline" : "Engagement") + ' · Round ' + (pending ? e.round : next) +
+      '</small><h2>' + esc(state.territories[e.toId].name) + '</h2></div><button class="btn" data-act="focus-battle">Locate</button>' +
+      (pending?'':'<button class="btn primary roll-wait" data-act="roll-battle" aria-label="Roll dice">Roll dice</button>')+'</header>';
     html += '<p class="front-path">' + esc(state.territories[e.fromId].name) + ' → ' + esc(state.territories[e.toId].name) + '</p>';
-    html += sidePanel("attacker",attacker,e.attackers) + sidePanel("defender",defender,e.defenders);
+    html += '<div class="opponents">'+sidePanel("attacker",attacker,e.attackers) + sidePanel("defender",defender,e.defenders)+'</div>';
+    html += diceTray(e,pools);
     if (pending) {
       const defending = pending.side === "defender";
       const bag = defending ? e.defenders : e.attackers;
@@ -1189,23 +1248,13 @@
         (picked === pending.must ? "" : " disabled") + '>Confirm casualties</button></div>';
     } else {
       const options = ["attacker","defender"].flatMap(side => rules.battleChoices(state,side)).filter(c => c.fromId);
-      html += '<p>' + (e.round === 0 ? 'Human roll · No dice yet. Choose orders, then roll.' :
+      html += '<p>' + (e.round === 0 ? 'Human roll · Choose orders, then roll. Each die at or below its target scores one hit.' :
         (options.length ? 'Bring in one unit per side or choose a tactic.' : 'No eligible reinforcements. A supplied land neighbour must retain a garrison.')) + '</p>';
-      html += '<div class="front-actions"><button class="btn primary roll-wait" data-act="roll-battle" aria-label="Roll dice">Roll dice</button></div>';
     }
     html += '<div class="front-actions"><button class="btn auto-order" data-act="auto-round">Auto · ' + (pending ? 'losses' : 'one round') +
       '</button><button class="btn" data-act="auto-resolve">Auto-resolve battle</button></div>';
     if (state.mode==="turn" && attacker.control==="human" && defender.control!=="human" && state.activeCountryId===attacker.id)
       html += '<div class="front-actions"><button class="btn full-auto" data-act="full-auto">Full Auto · finish turn</button></div>';
-    if (e.status === "decision" && attacker.control === "human") {
-      html += '<div class="front-actions">' + rules.retreatOptions(state,e).map(o =>
-        '<button class="btn" data-act="retreat" data-to="' + esc(o.id) + '">Retreat to ' + esc(o.name) + '</button>').join("") + '</div>';
-    }
-    const rolls = (e.attackRolls || []).concat(e.defenceRolls || []);
-    if (rolls.length) {
-      html += '<p>Round ' + e.round + ' hits · Attack ' + e.attackHits + ' / Defence ' + e.defenceHits + '</p>' +
-        '<div class="dice battle rolling" aria-label="Battle dice">' + diceFaces(e.attackRolls,"Attack") + diceFaces(e.defenceRolls,"Defence") + '</div>';
-    }
     if (e.modifierNotes?.length) html += '<p>' + esc(e.modifierNotes.join(" · ")) + '</p>';
     html += '<details><summary>Orders and reinforcement rules</summary><p>Hold costs nothing. Press raises your hit thresholds by one this round. Guard lowers the other side’s by one. Each costs 2 industry when you roll.</p><p>After round one, bring one ready land unit from a supplied adjacent territory instead. Leave one land unit behind. Sources with queued moves are protected.</p><p>Auto chooses for this round without spending your industry. It may bring a unit. Auto-resolve delegates the entire remaining battle, including retreat.</p></details>';
     html += battleRecord(e);
@@ -1222,13 +1271,24 @@
 
   function battleOverlay(state, ui) {
     const e = state.engagement;
-    const item = state.combat;
-    if (!e && !(item?.toId && ui.battleResult === item.seq && item.status === "done")) return "";
+    const replay=ui.replay;
+    const item = replay?.[0] || state.combat;
+    if (!e && !replay && !(item?.toId && ui.battleResult === item.seq && item.status === "done")) return "";
+    const title=esc(e?state.territories[e.toId].name:item.toName);
+    const playback=replay?'<button class="btn" data-act="pause-replay">'+(ui.replayPaused?"Resume":"Pause")+'</button><button class="btn" data-act="skip-replay">Skip</button>':"";
+    if (ui.battleMini) return '<div id="battle-overlay" class="battle-overlay folded">'+
+      '<button class="btn" data-act="fold-battle">'+(replay?"AI battle":e?"Battle":"Result")+' · '+title+' · Show board</button>'+playback+'</div>';
+    const tools='<div class="board-grip"><span data-drag-board title="Drag to move the battle board">⠿ Move</span>'+
+      '<button class="btn-quiet" data-act="size-battle">'+(ui.compactBattle?"Expand":"Compact")+'</button>'+
+      '<button class="btn-quiet" data-act="fold-battle">Minimise</button>'+playback+'</div>';
     const body = e ? battleBody(state,ui) :
-      '<header class="front-title"><div><small>' + (item.faultline ? "Faultline closed" : "Battle resolved") +
-      ' · ' + item.round + ' rounds</small><h2>' + esc(item.toName) + '</h2></div><button class="btn" data-act="close-battle">Close</button></header><p>' +
-      esc(item.summary) + '</p>' + battleRecord(item);
-    return '<div id="battle-overlay" class="battle-overlay' + (e ? "" : " concluded") + '" role="region" aria-label="Battle on the map">' + body + '</div>';
+      '<header class="front-title"><div><small>' + (replay?"AI battle · "+(item.status==="done"?"Result":"Faultline"):item.faultline ? "Faultline closed" : "Battle resolved") +
+      ' · ' + item.round + (item.round===1?" round":" rounds")+'</small><h2>' + esc(item.toName) + '</h2></div>'+(replay?"":'<button class="btn" data-act="close-battle">Close</button>')+'</header><p>' +
+      esc(item.summary) + '</p><div class="opponents">' +
+      ["attacker","defender"].map(side=>'<section class="front-side '+side+'"><h3>'+esc(item[side+"Name"])+'</h3>'+
+        battleRanks(item.withdrawal?.side===side?item.withdrawal.survivors:item[side+"sLeft"],null,side,item[side+"Loss"])+'</section>').join("")+'</div>'+
+      (item.round?diceTray(item,null):"")+battleRecord(item);
+    return '<div id="battle-overlay" class="battle-overlay' + (e ? "" : " concluded") + '" role="region" aria-label="Battle on the map">' + tools + '<div class="board-contents">'+body+'</div><span data-resize-board title="Drag to resize the board">◢</span></div>';
   }
 
   function resolution(state, ui) {
@@ -2479,13 +2539,13 @@
     else if (own && actor) tools = '<div hidden>' + purchaseSheet(state, ui, actor, selected) + researchSheet(state, ui, actor) + "</div>";
     if (own && actor && phaseNow === "mobilize") tools += placeBoard(state, ui, actor, selected);
     else if (own && actor && phaseNow !== "purchase" && state.purchased && state.purchased[actor.id] && Object.keys(state.purchased[actor.id]).some(function (id) { return state.purchased[actor.id][id] > 0; })) tools += placeBoard(state, ui, actor, selected);
-    const dice = state.engagement ? attackPanel(state) : "";
+
     const forceOpen = ordering || phaseNow === "mobilize";
     const forceBlock = '<details class="turn-fold"' + (forceOpen ? " open" : "") + '><summary>Deployed forces</summary>' + roster + formations + forces + "</details>";
     const location = selected ? '<div class="selected-place">Selected · <strong>' + esc(selected.name) + '</strong></div>' : "";
     return '<section class="turn-bar" aria-label="Player board">' + status +
       '<div class="board-scroll" data-context="' + esc(active.id + ":" + phaseNow) + '">' +
-      thinking + dice + decisionCard(state, actor) + location + queue + (ordering ? units : "") +
+      thinking + decisionCard(state, actor) + location + queue + (ordering ? units : "") +
       (ordering ? forceBlock : "") + economy + tools + strategy + (ordering ? "" : forceBlock) + timer +
       "</div>" + actions + "</section>";
   }
@@ -2522,7 +2582,7 @@
     body += commandRoster(state, actor, selected);
     if (state.engagement) {
       const to = state.territories[state.engagement.toId];
-      body += '<p class="hud-idle">Battle in ' + esc(to ? to.name : "the theatre") + ". Dice and casualties are on the Player board and the map.</p>";
+      body += '<p class="hud-idle">Battle in ' + esc(to ? to.name : "the theatre") + ". Dice and casualties are on the battle board.</p>";
     } else body += resolution(state, ui);
     if (state.mode === "timeline") {
       const humans = Object.keys(state.countries).filter(function (id) {
@@ -2795,7 +2855,7 @@
       supply: '<span class="supply-ok">✓ Supplied</span><span class="supply-cut">× Cut off</span><span>– Unheld</span>',
       production: '<span>Base production</span><span class="yield-key">0 &nbsp; 1 &nbsp; 2 &nbsp; 3 &nbsp; 4+</span><span>Before bonuses and losses</span>'
     }[atlasMode(ui)] || ringKey;
-    return '<div class="map-status"><strong>' + esc((state.seasons[state.season] || "Spring") + " " + state.year) + "</strong><span>" + esc(active ? active.name : "") + "</span><span>" + who + "</span></div>" +
+    return '<div class="map-status"><strong>' + esc((state.seasons[state.season] || "Spring") + " " + state.year) + "</strong><span>" + esc(active ? tableName(state,active.id) : "") + "</span><span>" + who + "</span></div>" +
       (state.presentation === "admiralty" || ["rustic","vellum"].includes(paletteId(ui.display)) ? chartRose() : "") +
       '<div class="atlas-readout" hidden></div>' +
       (legend ? '<div class="map-legend" aria-label="Map legend">' + legend + "</div>" :
@@ -2819,9 +2879,60 @@
     return preview + staged.join("") + (entries.join("") || '<li>No moves yet.</li>');
   }
 
+  function tableName(state,id) {
+    const country=state.countries[id]?.name || "";
+    return state.tableNames?.[id] ? state.tableNames[id]+" · "+country : country;
+  }
+
+  function passScreen(state) {
+    const id=state.activeCountryId;
+    const player=state.tableNames?.[id];
+    const active=state.countries[id];
+    return '<main class="pass-screen"><section>'+mark()+
+      '<p>ROUND '+state.round+' &nbsp; · &nbsp; '+esc(state.seasons[state.season])+' '+state.year+'</p>'+
+      '<h1>Pass to '+esc(player || active.name)+'</h1>'+
+      (player ? '<h2>'+esc(active.name)+'</h2>' : '')+
+      (state.pacts?.some(p=>p.to===id && !p.active) ? '<p>A treaty offer is waiting in Diplomacy.</p>' : '')+
+      '<p>'+(state.settings.clockEnabled ? 'Your clock starts when you’re ready.' : 'Take the board when you’re ready.')+'</p>'+
+      '<button class="btn primary" data-act="take-seat" data-country="'+esc(id)+'">I’m ready</button></section></main>';
+  }
+
+  function friendsPanel(setup,era) {
+    if (setup.mode!=="turn" || setup.role!=="player") return "";
+    const people=era.countries.filter(c=>c.seat!==false);
+    const host=setup.playerCountryId;
+    const seated=people.filter(c=>c.id===host || setup.countryControl[c.id]==="human");
+    const others=people.filter(c=>!seated.includes(c));
+    const rows=seated.map(c=>'<div><label>'+esc(c.name)+
+      '<input data-field="table-name" data-country="'+c.id+'" maxlength="22" autocomplete="off" placeholder="Player name" value="'+esc(setup.tableNames?.[c.id])+'"></label>'+
+      (c.id===host ? '<small>Host</small>' : '<button class="btn" data-act="drop-seat" data-country="'+c.id+'" aria-label="Remove '+esc(c.name)+'">Remove</button>')+'</div>').join("");
+    return '<section class="friends-panel"><header><strong>Friends at the table</strong><small>'+seated.length+' seated · One device</small></header>'+
+      '<div class="guest-list">'+rows+'</div><div class="guest-actions">'+
+      (others.length ? '<select data-field="add-seat" aria-label="Add a friend"><option value="">+ Add a friend’s country</option>'+
+      others.map(c=>'<option value="'+c.id+'">'+esc(c.name)+'</option>').join("")+'</select>' : '')+
+      (seated.length>1 ? '<label><input type="checkbox" data-field="pass-table" '+(setup.passTable!==false?'checked':'')+'> Wait for each player before starting their turn</label>' : '')+
+      '</div></section>';
+  }
+
+  function touchButton(ui) {
+    return '<button class="btn-quiet touch-switch" data-act="touch-mode" aria-pressed="'+!!ui.display?.touch+'" title="Larger controls and tap-to-stage orders">Touch table</button>';
+  }
+
+  function banter(state,ui) {
+    const where=state.engagement?.toId || (ui.inspectOpen && ui.inspectTheatreId) || ui.destId || ui.selectedId;
+    const place=state.territories[where];
+    const lines=["Your move.","Fancy a truce?","You had your chance.","I’ll remember that.","Well played."];
+    const local=["Meet me here.","Hands off.","Who’s backing me?"];
+    function phrase(text,id) {
+      return '<button type="button" data-act="say" data-line="'+esc(text)+'" data-where="'+esc(id)+'">'+esc(text)+'</button>';
+    }
+    return '<div class="banter-row">'+lines.map(t=>phrase(t,"")).join("")+'</div>'+
+      (place ? '<strong>Pin to '+esc(place.name)+'</strong><div class="banter-row">'+local.map(t=>phrase(t,where)).join("")+'</div>' : "");
+  }
+
   function chatSeats(state) {
     const people = Object.values(state.countries).filter(function (country) { return country.control === "human"; });
-    const seats = people.map(function (c) { return {id:c.id, name:c.name}; });
+    const seats = people.map(function (c) { return {id:c.id, name:tableName(state,c.id)}; });
     if (state.seats.role !== "player" || !seats.length) {
       seats.unshift({id:"local", name: state.seats.role === "strategist" ? "Strategist" : "Observer"});
     }
@@ -2830,7 +2941,9 @@
 
   function chatEntries(state) {
     return (state.tableChat || []).slice(-80).reverse().map(function (message) {
-      return '<li><strong>' + esc(message.name) + '</strong><span>' + esc(message.text) + '</span></li>';
+      const place=state.territories?.[message.where];
+      const link=place ? '<button type="button" data-act="chat-pin" data-id="'+esc(message.where)+'">⌖ '+esc(place.name)+'</button>' : "";
+      return '<li>'+(message.round ? '<small>R'+esc(message.round)+'</small>' : '')+'<strong>' + esc(message.name) + '</strong><span>' + esc(message.text) + ' '+link+'</span></li>';
     }).join("") || '<li class="chat-empty">Messages are shared on this device and included in saves.</li>';
   }
 
@@ -2850,8 +2963,8 @@
       moveEntries(state, ui) + '</ol></section>' +
       '<section class="chat-pane" aria-label="Local table chat"><ol class="dispatch-log" id="chat-history" tabindex="0" aria-live="polite" aria-label="Messages, newest first">' +
       chatEntries(state) + '</ol><form id="table-compose" autocomplete="off"><select aria-label="Speak as" id="chat-seat" data-turn="' + esc(state.activeCountryId) + '">' + options +
-      '</select><input id="table-message" type="text" maxlength="240" placeholder="Message the table…" aria-label="Message the table" required>' +
-      '<button type="submit">Send</button></form></section></footer>';
+      '</select><button type="button" class="banter-open" data-act="banter" aria-expanded="false" aria-controls="banter-list">Banter</button><input id="table-message" type="text" maxlength="240" placeholder="Message the table…" aria-label="Message the table" required>' +
+      '<button type="submit">Send</button></form><div id="banter-list" hidden><header><strong>Send to the table</strong><button data-act="banter" aria-label="Close banter">×</button></header><div class="banter-lines"></div></div></section></footer>';
   }
 
   function clockPanel(state,ui) {
@@ -2881,6 +2994,95 @@
       '<div class="row-actions"><button class="btn primary" data-act="close-modal">Keep playing</button><button class="btn skip-turn" data-act="confirm-skip" data-country="'+esc(who.id)+'">Skip turn</button></div></section>';
   }
 
+  function standings(state,ui) {
+    const era=eras.ERAS[state.eraId];
+    const viewer=rules.viewerFor(state,ui);
+    const countries=Object.values(state.countries).filter(c=>c.id!=="open");
+    const rows=countries.map(c=>{
+      const reports=rules.assessVisibility(state,viewer,c.id).territories;
+      const current=reports.filter(t=>["confirmed","estimated","shared"].includes(t.status));
+      const strength=current.reduce((total,t)=>total+(t.forces||0),0);
+      const incomplete=current.length<reports.length;
+      const score=!current.length ? "?" : (current.some(t=>t.status==="estimated")?"≈":"")+strength+(incomplete?"+":"");
+      return {c,count:reports.length,score};
+    }).sort((a,b)=>b.count-a.count || a.c.name.localeCompare(b.c.name));
+    const groups=state.factions.map(f=>({name:f.name,count:rows.reduce((n,r)=>n+(r.c.factionId===f.id?r.count:0),0)}))
+      .sort((a,b)=>b.count-a.count);
+    const prize=state.territories[era.objectives?.decide || era.objectives?.watch?.[0]];
+    const lead=groups.filter(g=>g.count===groups[0].count);
+    const headline=state.winner ? state.winner.name : era.battleDays && prize ?
+      state.countries[prize.ownerId].name+" holds "+prize.name :
+      lead.map(g=>g.name).join(" & ")+(lead.length>1?" tied":" leads");
+    const race=era.battleDays ? '<p>Day '+state.battleDay+' of '+era.battleDays+' · Hold the objective at the end.</p>' :
+      groups.map(g=>'<div class="race"><span>'+esc(g.name)+'</span><progress value="'+g.count+'" max="12"></progress><b>'+g.count+'/12</b></div>').join("")+
+      '<small>Win with 12 territories or as the last war faction standing.</small>';
+    const body=rows.map(row=>{
+      const c=row.c;
+      const status=c.conceded ? "Conceded" : c.eliminated ? "Out" : c.control==="human" ? state.tableNames?.[c.id] || "Human" : controlWord(c);
+      return '<tr'+(c.id===state.activeCountryId?' class="current"':'')+'><td>'+esc(c.name)+'<small>'+esc(status)+' · '+esc(rules.factionName(state,c.factionId))+'</small></td><td>'+row.count+'</td><td>'+row.score+'</td></tr>';
+    }).join("");
+    return '<section class="standings"><small>CAMPAIGN STANDINGS</small><h2>'+esc(headline)+'</h2>'+race+
+      '<details open><summary>Country standings</summary><table><thead><tr><th>Country</th><th>Held</th><th>Strength</th></tr></thead><tbody>'+body+
+      '</tbody></table><small>Ranked by territories held. ≈ estimated · + partial · ? unknown. Strength excludes old reports.</small></details></section>';
+  }
+
+  function pactPanel(state,ui,actor) {
+    if (state.mode!=="turn" || state.practice) return "";
+    const id=actor?.id;
+    const mine=rules.pactFor(state,id);
+    const ready=!!actor && !ui.fullAuto && rules.turnControl(state).ok;
+    const people=state.order.filter(key=>rules.pactEligible(state,key,true));
+    const options=ids=>ids.map(key=>'<option value="'+esc(key)+'">'+esc(tableName(state,key))+'</option>').join("");
+    const available=people.filter(key=>key!==id && !rules.pactFor(state,key));
+    const other=available.includes(ui.partner) ? ui.partner : available[0];
+    const rivals=state.order.filter(key=>key!==other && key!==id && rules.pactEligible(state,key,false));
+    if (other && id) {
+      const hostility=key=>Number(units.relation(state,key,other)<0)+Number(units.relation(state,key,id)<0);
+      rivals.sort((a,b)=>hostility(b)-hostility(a));
+    }
+    const button=(verb,label)=>'<button class="btn '+(verb==="accept"?"primary":"")+'" data-act="pact" data-verb="'+verb+'">'+label+'</button>';
+    let body=(state.pacts||[]).map(p=>{
+      const players=esc(tableName(state,p.from))+" + "+esc(tableName(state,p.to));
+      const terms=p.active ? 'Active · '+p.left+' combined turns left' : 'Offer · reply by the end of '+esc(state.countries[p.to].name)+'’s turn';
+      const actions=mine!==p || !ready || p.active ? "" : p.from===id ? button("withdraw","Withdraw") : button("accept","Accept pact")+button("decline","Decline");
+      return '<div class="treaty"><small>'+terms+'</small><strong>'+players+'</strong>Against '+esc(tableName(state,p.target))+
+        (p.active && mine===p ? '<small>Your Pact guard · '+(p.used.includes(id)?"used":"available")+'</small>':'')+
+        (actions?'<div class="row-actions">'+actions+'</div>':'')+'</div>';
+    }).join("");
+    if (ready && !mine && other && rivals.length) {
+      body+='<label>Partner<select data-field="partner" aria-label="Pact partner">'+options([other,...available.filter(k=>k!==other)])+'</select></label>'+
+        '<label>Common rival<select id="pact-rival" aria-label="Common rival">'+options(rivals)+'</select></label>'+button("offer","Offer pact");
+    }
+    if (!body && people.length<2) body='<p>Add a second human country at setup to negotiate pacts.</p>';
+    return '<section class="pact-panel"><header><h2>Treaties</h2>'+
+      (ready ? '<button class="btn-quiet" data-act="concede">Concede…</button>' : '')+'</header>'+
+      (body || '<p>No current offers.</p>')+
+      (people.length>1?'<p>Two turns each. Partners stop fighting, share passage and report strength. Each can use one free Pact guard against the rival. No automatic declaration of war. Factions and victory conditions stay the same.</p>':'')+'</section>';
+  }
+
+  function concedeSheet(state) {
+    const id=state.activeCountryId;
+    const others=state.order.some(key=>key!==id && rules.pactEligible(state,key,true));
+    const result=!others ? "You are the last human player. This ends the campaign." :
+      state.settings.aiEnabled ? "The AI takes this country on its next turn. Other players continue." :
+      "This country becomes dormant. Other players continue.";
+    return '<section class="modal skip-sheet" role="dialog" aria-label="Confirm concession"><h2>Concede as '+esc(tableName(state,id))+'?</h2><p>'+result+
+      '</p><p>Staged orders are cancelled. Completed actions stand. You cannot reclaim this seat in this campaign.</p>'+
+      '<div class="row-actions"><button class="btn primary" data-act="close-modal">Keep playing</button><button class="btn" data-act="confirm-concede" data-country="'+esc(id)+'">Confirm concession</button></div></section>';
+  }
+
+  function touchOrder(state,ui) {
+    if (!ui.touchOrders) return "";
+    const chosen=ui.touchOrders[ui.touchTarget];
+    const choices=Object.keys(ui.touchOrders);
+    const names=Object.entries(chosen?.selection||ui.pick).filter(([,n])=>n>0).map(([id,n])=>n+" × "+specById(id).name).join(" · ");
+    return '<section class="touch-order"><strong>'+esc(names)+'</strong><div><select aria-label="Group destination" data-field="touch-target"><option value="">'+
+      (choices.length?"Tap a territory or choose here":"No shared destination")+'</option>'+
+      choices.map(id=>'<option value="'+esc(id)+'" '+(id===ui.touchTarget?"selected":"")+'>'+esc(state.territories[id].name)+'</option>').join("")+
+      '</select><button class="btn primary" data-act="touch-stage" '+(chosen?"":"disabled")+'>Stage '+(rules.phaseOf(state)==="combatMove"?"attack":"move")+'</button>'+
+      '<button class="btn" data-act="touch-clear">Clear</button></div></section>';
+  }
+
   function game(state, ui, surfaceOnly) {
     const actorId = actingId(state, ui);
     const actor = actorId ? state.countries[actorId] : null;
@@ -2892,15 +3094,15 @@
       return '<button type="button" data-act="table-panel" data-panel="' + id + '" aria-pressed="' + (panel === id) + '">' + label + '</button>';
     }
     const tabs = '<nav class="table-tabs" aria-label="Table view">' + (turn ? tab("board", "Player board") : "") +
-      tab("intel", "Intelligence") + tab("map", "Map only") + "</nav>";
+      tab("intel", "Diplomacy"+(state.pacts?.some(p=>!p.active && p.to===actorId)?" · 1":"")) + tab("map", "Map only") + "</nav>";
     const track = turn ? '<ol class="turn-track" aria-label="Turn phases">' + rules.PHASES.map(function (id, i) {
       return '<li' + (id === rules.phaseOf(state) ? ' aria-current="step"' : '') + '><b>0' + (i+1) + '</b><span>' + esc(rules.phaseLabel(id)) + '</span></li>';
     }).join("") + "</ol>" : "";
     let winner = "";
     if (state.winner && !state.winner.continued) {
-      winner = card("Victory", "<p>" + esc(state.winner.reason) + '</p><div class="row-actions"><button class="btn primary" data-act="continue">Continue this era</button>' + (state.nextEraId ? '<button class="btn" data-act="ask-next">Start next era</button>' : "") + "</div>");
+      winner = state.winner.conceded ? card("Campaign conceded","<p>"+esc(state.winner.reason)+"</p>") : card("Victory", "<p>" + esc(state.winner.reason) + '</p><div class="row-actions"><button class="btn primary" data-act="continue">Continue this era</button>' + (state.nextEraId ? '<button class="btn" data-act="ask-next">Start next era</button>' : "") + "</div>");
     }
-    const hotseat = actor && state.seats.playerCountryId && actor.id !== state.seats.playerCountryId
+    const hotseat = !state.settings.passTable && actor && state.seats.playerCountryId && actor.id !== state.seats.playerCountryId
       ? '<p class="notice">Hotseat. Pass this machine to ' + esc(actor.name) + ".</p>" : "";
 
     const html =
@@ -2909,15 +3111,15 @@
       '<div class="top-actions utility" role="group" aria-label="Game controls">' +
       '<select class="theme-picker" data-field="theme" aria-label="Board theme">' +
       [["board","Strategy board"],["admiralty","Admiralty"],["anime","2D anime"]].map(pair => '<option value="' + pair[0] + '"' + (state.presentation === pair[0] ? " selected" : "") + '>' + pair[1] + '</option>').join("") + '</select>' +
-      colourButton(ui) +
+      touchButton(ui) + colourButton(ui) +
       '<button class="btn-quiet" data-act="new-game">New</button>' +
       '<button class="btn-quiet" data-act="save">Save</button>' +
       '<button class="btn-quiet" data-act="load-open">Load</button>' +
       '<button class="btn-quiet" data-act="rules">Rules</button>' +
       "</div></header>" +
       winner + hotseat + track +
-      '<div class="stage" data-view="' + panel + '"' + (state.engagement ? ' data-fighting="true"' : "") + '>' + turnBar(state, ui, actor) +
-      '<div class="map-column">' + atlasToolbar(state, ui) + '<div class="map-frame">' + mapChrome(state, ui) + (state.engagement ? '<div class="front-pin" aria-hidden="true"></div>' : inspectHud(state, ui)) + '<div id="map-slot"></div>' + battleOverlay(state, ui) +
+      '<div class="stage" data-view="' + panel + '"' + (state.engagement || ui.replay ? ' data-fighting="true"' : "") + '>' + turnBar(state, ui, actor) +
+      '<div class="map-column">' + atlasToolbar(state, ui) + '<div class="map-frame">' + mapChrome(state, ui) + touchOrder(state,ui) + (state.engagement ? '<div class="front-pin" aria-hidden="true"></div>' : inspectHud(state, ui)) + '<div id="map-slot"></div>' + battleOverlay(state, ui) +
       '<div class="zoom-bar"><button type="button" class="btn" data-act="zoom-in" aria-label="Zoom in">+</button>' +
       '<button type="button" class="btn" data-act="zoom-out" aria-label="Zoom out">−</button>' +
       '<button type="button" class="btn" data-act="zoom-fit" aria-label="Fit the world">Fit</button>' +
@@ -2926,15 +3128,15 @@
       '<span id="zoom-readout">100%</span></div></div>' +
       "</div><aside class=\"side\" id=\"side\">" +
       (state.mode === "timeline" ? modeCard(state) : "") +
-      attackPanel(state) +
+      pactPanel(state,ui,actor) + standings(state,ui) +
+      '<details class="more-table"><summary>Allegiance and hostilities</summary>'+diplomacyCard(state,ui,actor)+'</details>' +
       '<details class="more-table" id="field-manual"><summary>Field manual</summary><p>Choose a theatre to inspect it. Use Political for pieces, Strength for intelligence, Supply for connections to capitals and Production for base output. Find theatre moves the camera without issuing orders.</p><button class="btn" data-act="rules">Read rules</button></details>' +
       seatStrip(state,ui) +
       '<section class="side-forces" aria-label="Your forces"><h2>Your forces</h2>' + (formationStrip(state, ui, state.countries[seatCountryId(state)]) || "<p>No forces on the board.</p>") + "</section>" +
       ordersCard(state, ui, actor) +
       tradeCard(state, ui) +
-      "<details class=\"more-table\"><summary>Position, countries, and diplomacy</summary>" +
+      "<details class=\"more-table\"><summary>Countries and campaign details</summary>" +
       turnOverviews(state, ui) +
-      diplomacyCard(state, ui, actor) +
       card("Countries", playerCards(state, ui)) + seatCard(state) +
       card("Era", "<p><strong>" + esc(state.eraName) + "</strong> · horizon " + state.endYear + "</p><p>" + esc(state.techNote) + "</p><p class=\"faint\">" + esc(state.political) + "</p>" +
         (state.year >= state.endYear ? '<p class="notice">The marked horizon is ' + state.endYear + ". The scenario does not change by itself.</p>" : "") +
@@ -3010,7 +3212,7 @@
       return '<option value="' + index + '"' + (index === startSeason ? " selected" : "") + ">" + name + "</option>";
     }).join("");
     return '<div class="setup"><header class="setup-bar"><div class="brand">' + mark() + "<div><h1>FAULTLINES</h1><p>Eight campaigns · One world table</p></div></div>" +
-      '<div class="row-actions setup-start"><button class="btn primary" data-act="start">Begin campaign</button>' + colourButton(ui) + '<button class="btn-quiet" data-act="rules">Rules</button></div></header>' +
+      '<div class="row-actions setup-start"><button class="btn primary" data-act="start">Begin campaign</button>' + touchButton(ui) + colourButton(ui) + '<button class="btn-quiet" data-act="rules">Rules</button></div></header>' +
       "<p class=\"lede\">Choose an era and a country, or try a battle before starting your campaign.</p>" +
       '<div class="row-actions practice-entry"><button class="btn" data-act="practice">Try a Faultline</button><span>Play both sides from round two. Your saved campaign stays untouched.</span></div>' +
       (ui.notice ? '<p class="notice">' + esc(ui.notice) + "</p>" : "") +
@@ -3032,7 +3234,7 @@
         '<div class="checks"><label><input type="checkbox" data-field="allow-spectators"' + (setupState.allowSpectators ? " checked" : "") + "> Allow spectators</label>" +
         '<label><input type="checkbox" data-field="allow-strategists"' + (setupState.allowStrategists ? " checked" : "") + "> Allow strategists</label></div>" +
         (setupState.role === "strategist" ? '<label class="field">Advise<select data-field="strategist">' + strategistOptions + "</select></label><label class=\"field\">Recommendation<select data-field=\"strategist-profile\">" + profiles + "</select></label>" : "") +
-        '<div class="country-picks">' + countries + "</div>") +
+        friendsPanel(setupState,era) + '<div class="country-picks">' + countries + "</div>") +
       card("AI and clock",
         '<label class="checks"><input type="checkbox" data-field="ai"' + (setupState.aiEnabled ? " checked" : "") + "> AI countries act</label>" +
         '<label class="field">AI risk ' + setupState.risk + '<input type="range" min="0" max="100" data-field="risk" value="' + setupState.risk + '"></label>' +
@@ -3047,7 +3249,7 @@
           : '<p class="faint">Timeline speed is chosen on the board after the campaign starts. It is not this clock.</p>') +
         '<div class="choice-grid">' +
         choice("presentation", "board", "Strategy board", "Classic felt, brass and counters.", setupState.presentation === "board") +
-        choice("presentation","admiralty","Admiralty","Ivory charts, midnight blue and gilded miniatures.",setupState.presentation === "admiralty") +
+        choice("presentation","admiralty","Admiralty","Ivory charts and gilded miniatures.",setupState.presentation === "admiralty") +
         choice("presentation", "anime", "2D anime", "Same rules and state. Original portrait plates and diamond tokens.", setupState.presentation === "anime") +
         "</div>") +
       '<div class="row-actions"><button class="btn primary" data-act="start">Begin campaign</button><button class="btn-quiet" data-act="rules">Rules</button><button class="btn-quiet" data-act="online">Online rooms — not connected</button></div>' +
@@ -3088,7 +3290,8 @@
   function modal(ui,state) {
     if (!ui.modal) return "";
     let inner = "";
-    if (ui.modal === "skip" && state) inner = skipSheet(state);
+    if (ui.modal==="concede" && state) inner=concedeSheet(state);
+    else if (ui.modal === "skip" && state) inner = skipSheet(state);
     else if (ui.modal === "colours") inner = colourSheet(ui,state);
     else if (ui.modal === "rules") inner = rulesHtml();
     else if (ui.modal === "online") inner = onlineHtml();
@@ -3121,7 +3324,7 @@
     frame.style.setProperty("--front-y", top + "px");
   }
 
-  const api = { paletteId, paletteNames:Object.keys(palettes), countryInk, routePoints: routePoints, nearestX: nearestX, moveEntries: moveEntries, chatEntries: chatEntries, chatSeats: chatSeats, atlasData: atlasData, setup: setup, game: game, actingId: actingId, mapSvg: mapSvg, paintMap: paintMap, syncMapZoom: syncMapZoom, orderDraft: orderDraft, orderLabel: orderLabel, advise: advise, placeBattle: placeBattle, routeMarkup: routeMarkup };
+  const api = { passScreen, banter, paletteId, paletteNames:Object.keys(palettes), countryInk, routePoints: routePoints, nearestX: nearestX, moveEntries: moveEntries, chatEntries: chatEntries, chatSeats: chatSeats, atlasData: atlasData, setup: setup, game: game, actingId: actingId, mapSvg: mapSvg, paintMap: paintMap, syncMapZoom: syncMapZoom, orderDraft: orderDraft, orderLabel: orderLabel, advise: advise, placeBattle: placeBattle, routeMarkup: routeMarkup };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   g.FLRender = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
