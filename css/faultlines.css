@@ -1821,3 +1821,59 @@ body[data-palette=treasure] .map-frame:after {box-shadow:inset 0 0 16px #58291a5
 body[data-palette=treasure] #tide path {stroke:#80582b}
 :is(#world-map,#world-body,#network)[data-palette=lagoon] :is(.place-label,.t-label) {fill:#102d3a;stroke:#e5fffa;paint-order:stroke;stroke-width:2.4px}
 :is(#world-map,#world-body,#network)[data-palette=treasure] .place-label {fill:#381906;stroke:#fbe7b9;paint-order:stroke;stroke-width:2px}
+
+/* Phone table. The map and the game controls share one viewport. */
+#game-menu-toggle {display:none}
+@media (max-width:700px), (max-height:510px) and (max-width:960px) {
+ .shell {min-height:0}
+ #table-surface > .topbar {position:relative;padding:4px 6px;gap:4px;justify-content:space-between}
+ #table-surface > .topbar .brand {display:none}
+ #game-menu-toggle {display:block;min-height:34px;padding:5px 12px;margin-left:auto}
+ #game-menu-toggle[aria-expanded=false] + #game-tools {display:none}
+ #table-surface #game-tools {position:absolute;z-index:25;top:100%;right:5px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;width:min(330px,96vw);max-height:65dvh;overflow:auto;background:var(--deep,#162320);padding:10px;border:1px solid var(--brass);box-shadow:0 8px 20px #0006;border-radius:8px}
+ #game-tools > * {min-height:40px;max-width:100%;justify-content:center}
+ .shell .table-tabs {min-width:0;padding:1px}
+ .shell .table-tabs button {font-size:12px;white-space:nowrap;padding:5px;min-height:35px}
+ .shell .turn-track li {padding:3px 0;gap:3px;font-size:11px}
+ .shell .turn-track li[aria-current] {flex:0 0 auto;padding-inline:6px}
+ .shell .stage[data-view=map] {grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+ .shell .stage[data-view=map] > .map-column {grid-area:1/1}
+ .shell .stage .map-frame {flex:1 1 0;min-height:0}
+ .shell .stage .atlas-tools {flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;gap:2px;padding:3px}
+ .shell .stage .atlas-tools select {flex:1 0 92px;width:92px}
+ .shell .stage .atlas-tools button {padding:6px 5px;font-size:11px}
+ .shell .stage .zoom-bar {top:4px;right:4px;gap:3px;padding:3px}
+ .shell .stage .zoom-bar button {min-height:34px;padding:5px 8px}
+ .shell .stage .map-legend {bottom:4px;left:4px;padding:4px 6px}
+ .shell .dispatch[data-size=compact][data-page=moves] {flex-basis:76px}
+ .shell .dispatch-head small {display:none}
+ .shell .dispatch-head button {padding-inline:5px}
+ .shell .stage[data-fighting] .zoom-bar {display:none}
+}
+@media(max-width:700px) and (orientation:portrait) {
+ .shell .stage:not([data-view=map],[data-fighting]) {grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,48%) minmax(0,1fr)}
+ .shell .stage:not([data-fighting]) > .map-column {grid-area:1/1}
+ .shell .stage:not([data-fighting]) > :is(.turn-bar,.side) {grid-area:2/1}
+ .shell .stage:not([data-view=map]) .map-legend {display:none}
+}
+@media(max-height:510px) and (max-width:960px) and (orientation:landscape) {
+ .shell .dispatch {grid-template-columns:minmax(0,1fr)}
+ .shell .dispatch-head {grid-template-columns:auto minmax(0,1fr) auto auto auto}
+ .shell .dispatch[data-page=moves] .chat-pane,.shell .dispatch[data-page=chat] .moves-pane {display:none}
+ .shell .table-tabs {order:-1;flex:1 1 0;max-width:425px}
+ .shell .dispatch[data-size=compact][data-page=moves] {flex-basis:56px}
+ body[data-touch=on] .shell .dispatch[data-size=compact][data-page=moves] {flex-basis:72px}
+ .shell .turn-track {display:none}
+ .shell .stage:not([data-fighting]) .atlas-tools {padding:1px 4px}
+}
+@media(max-width:700px),(max-height:510px) and (max-width:960px) {
+ .shell .stage .atlas-tools {scrollbar-width:none}
+ .shell .stage .atlas-tools::-webkit-scrollbar {display:none}
+ .shell .stage :is(#world-map,#world-body) .polar {fill:var(--sea-paper,#d5e0e8);opacity:.2}
+ .shell #piece-tags span {white-space:nowrap;font-size:10px}
+ .shell .stage .map-frame:has(.battle-overlay) .map-status {display:none}
+}
+@media(max-width:700px) and (orientation:portrait) and (min-height:690px) {
+ .shell .stage[data-view=map]:not([data-fighting]) .map-status {display:flex;top:56px;left:50%;transform:translateX(-50%);width:max-content;max-width:96%;justify-content:center;pointer-events:none}
+ .shell .stage[data-view=map] .zoom-bar {right:50%;transform:translateX(50%);width:max-content}
+}

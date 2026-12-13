@@ -479,6 +479,7 @@
     const box = svg.viewBox.baseVal;
     const bounds = svg.getBoundingClientRect();
     const ppu = Math.min((bounds.width || box.width) / box.width, (bounds.height || box.height) / box.height) * (k || 1);
+    const overview = ppu < .155 && (bounds.width <= 700 || bounds.height <= 320);
     const screen = markerScale(k).toFixed(4);
     const target = Math.max(24, Math.min(38, 22 + (k || 1) * 3.2));
     const board = (target / (14 * Math.max(ppu, 0.04))).toFixed(4);
@@ -493,7 +494,7 @@
       node.style.display = names && svg.dataset.layer === "political" && k + 0.05 >= Math.max(need, 4.6) ? "" : "none";
     });
     svg.querySelectorAll(".ocean-label").forEach(function (node) {
-      node.setAttribute("opacity", names && k <= 2.4 ? "1" : "0");
+      node.setAttribute("opacity", names && !overview && k <= 2.4 ? "1" : "0");
     });
     // Reserve label space in screen pixels, giving the selected theatre first choice.
     const analytical = !!svg.dataset.layer && svg.dataset.layer !== "political";
@@ -510,17 +511,17 @@
         text.textContent = full ? text.getAttribute("data-full") : text.getAttribute("data-short");
         text.style.fontSize = selected ? "18px" : "13px";
       }
-      const show = selected || (fine ? k >= 1.7 : analytical || k < 4.2);
+      const show = selected || (overview && !analytical ? false : fine ? k >= 1.7 : analytical || k < 4.2);
       node.setAttribute("opacity", "0");
       if (!text) return;
       text.style.display = names ? "" : "none";
       if ((!names && !analytical) || !show) return;
       const x = Number(node.dataset.x) * ppu;
       const y = Number(node.dataset.y) * ppu;
-      const size = selected ? 14 : 12;
+      const size = overview ? 11 : selected ? 14 : 12;
       let half = names ? text.textContent.length * size * 0.30 + 5 : 0;
       if (analytical) half = Math.max(half,20);
-      const offset = (analytical ? [0] : [-18, -36, 48]).find(function (dy) {
+      const offset = (analytical ? [0] : overview ? [-54] : [-18, -36, 48]).find(function (dy) {
         return !occupied.some(function (r) {
           return Math.abs(r.x - x) < r.half + half && Math.abs(r.y - y - dy) < (analytical ? (names ? 44 : 25) : 17);
         });
@@ -3141,7 +3142,8 @@
     const html =
       '<header class="topbar"><div class="brand">' + mark() + '<div class="brand-copy"><h1>FAULTLINES</h1><p>' + (state.practice ? "Practice · Autosave off" : anime ? "2D anime board" : state.presentation === "admiralty" ? "Admiralty" : "Strategy board") + "</p></div></div>" +
       tabs + clockPanel(state,ui) +
-      '<div class="top-actions utility" role="group" aria-label="Game controls">' +
+      '<button type="button" class="btn-quiet" id="game-menu-toggle" data-act="game-menu" aria-expanded="false" aria-controls="game-tools">Menu</button>' +
+      '<div class="top-actions utility" id="game-tools" role="group" aria-label="Game controls">' +
       '<select class="theme-picker" data-field="theme" aria-label="Board theme">' +
       [["board","Strategy board"],["admiralty","Admiralty"],["anime","2D anime"]].map(pair => '<option value="' + pair[0] + '"' + (state.presentation === pair[0] ? " selected" : "") + '>' + pair[1] + '</option>').join("") + '</select>' +
       touchButton(ui) + colourButton(ui) +
@@ -3244,7 +3246,7 @@
     const seasonOptions = seasons.map(function (name, index) {
       return '<option value="' + index + '"' + (index === startSeason ? " selected" : "") + ">" + name + "</option>";
     }).join("");
-    return '<div class="setup"><header class="setup-bar"><div class="brand">' + mark() + "<div><h1>FAULTLINES</h1><p>v81 · Eight campaigns · One world table</p></div></div>" +
+    return '<div class="setup"><header class="setup-bar"><div class="brand">' + mark() + "<div><h1>FAULTLINES</h1><p>v82 · Eight campaigns · One world table</p></div></div>" +
       '<div class="row-actions setup-start"><button class="btn primary" data-act="start">Begin campaign</button>' + touchButton(ui) + colourButton(ui) + '<button class="btn-quiet" data-act="rules">Rules</button></div></header>' +
       "<p class=\"lede\">Choose an era and a country, or try a battle before starting your campaign.</p>" +
       '<div class="row-actions practice-entry"><button class="btn" data-act="practice">Try a Faultline</button><button class="btn" data-act="channel-practice">English Channel · 1588</button><span>Play both sides · Your saved campaign stays untouched.</span></div>' +

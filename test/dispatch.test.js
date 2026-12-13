@@ -60,7 +60,11 @@ function click(act) {
   const target = {dataset:{act},closest(s){return s==="[data-act]"?this:null;}};
   handlers.click({target});
 }
+context.matchMedia=query=>({matches:query.includes("max-width: 700px")});
 click("start");
+assert.match(app.innerHTML,/class="stage" data-view="map"/);
+assert.match(app.innerHTML,/data-panel="map" aria-pressed="true"/);
+assert.match(app.innerHTML,/id="game-menu-toggle".*aria-expanded="false"/);
 assert.ok(app.innerHTML.includes("table-compose"));
 const state=context.FAULTLINES.read();
 function send(text) {

@@ -1232,7 +1232,8 @@
     ui.destId="";
     ui.inspectOpen=false;
     ui.screen = "game";
-    ui.tablePanel = null;
+    const phone = window.matchMedia?.("(max-width: 700px), (max-height: 510px) and (max-width: 960px)")?.matches;
+    ui.tablePanel = phone ? "map" : null;
     ui.openBattle = null;
     ui.openedManual = false;
     ui.battleResult = null;
@@ -1248,7 +1249,7 @@
     ui.cameraHeld = false;
     ui.map = { x: 0, y: 0, k: 1 };
     ui.aiPreview = null;
-    ui.frameOnDraw = state.board && state.board.frame && state.board.frame.length ? state.board.frame.slice() : ui.selectedId;
+    ui.frameOnDraw = state.board && state.board.frame && state.board.frame.length ? state.board.frame.slice() : phone ? null : ui.selectedId;
     const actor = renderApi.actingId(state, ui);
     if (actor) {
       ui.diploFaction = state.countries[actor].factionId;
@@ -1562,6 +1563,12 @@
     }
     const chatAction=event.target.closest("[data-act]");
     const social=chatAction?.dataset.act;
+    const menu=document.getElementById("game-menu-toggle");
+    if (menu && social==="game-menu") {
+      menu.setAttribute("aria-expanded",String(menu.getAttribute("aria-expanded")!=="true"));
+      return;
+    }
+    if (menu && !event.target.closest(".top-actions.utility")) menu.setAttribute("aria-expanded","false");
     const list=document.getElementById("banter-list");
     if (list && social==="banter") {
       list.hidden=!list.hidden;

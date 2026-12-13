@@ -229,7 +229,8 @@
       const wrapped = g.FLRender.nearestX(x, center);
       return {x: wrapped * matrix.a + matrix.e - rect.left, y: y * matrix.d + matrix.f - rect.top};
     }
-    const modelPx = Math.max(ui.display?.touch ? 34 : 20, Math.min(59, 16 + pixelsPerUnit * 25));
+    const overview = pixelsPerUnit < .155 && (width <= 700 || height <= 320);
+    const modelPx = overview ? 15 : Math.max(ui.display?.touch ? 34 : 20, Math.min(59, 16 + pixelsPerUnit * 25));
     const scale = (modelPx / Math.max(width, 1)) * 2.4;
     // Separate stacks in screen space. Geographic offsets alone collapse at low zoom.
     const occupied=[];
