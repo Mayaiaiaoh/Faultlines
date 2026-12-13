@@ -199,7 +199,10 @@
   const palettes = {
     classic:["Original","#13394f","#436a89","#bd674f","#a59a72","#769858","#bb87be"],
     fjord:["Fjord","#102844","#3089cc","#ec8432","#828da1","#39ab92","#c87aca"],
-    lagoon:["Lagoon","#043b43","#05aa9c","#f17162","#9d9569","#9489ec","#e5af3a"],
+    lagoon:["Ethereal turquoise","#246d77","#80e4cf","#f19a8a","#edd199","#bca7eb","#9bbefa"],
+    treasure:["Treasure Map","#ebcd93","#516e48","#ad4631","#c28b37","#875678","#4e8880"],
+    porcelain:["Porcelain","#c6dce0","#315585","#af5246","#c29948","#507762","#73548c"],
+    midnight:["Moonlit atlas","#344768","#82afb3","#d58679","#d5b66e","#9784bc","#9ebf83"],
     dusk:["Dusk","#251d43","#9883ee","#ed9857","#909bb0","#de6497","#40bece"],
     rusticIvory:["Rustic · Parchment","#efdfb8","#8e9854","#ab4730","#e5aa40","#8a5961","#a9784e"],
     rusticWood:["Rustic · Woodland","#a39e68","#3e5c32","#a34325","#d49e2c","#70413c","#91803a"],
@@ -226,7 +229,7 @@
     const custom=ui?.display?.colours?.[state.eraId+"/"+country.id];
     if (/^#[0-9a-f]{6}$/i.test(custom)) return custom;
     if (id==="classic") return null;
-    if (country.id==="open") return "#899192";
+    if (country.id==="open") return ({treasure:"#ac936a",lagoon:"#769ca4",porcelain:"#81999d",rustic:"#998261"})[id] || "#899192";
     const base=palettes[id][2+Math.max(0,state.factions.findIndex(f=>f.id===country.factionId))%5];
     const rank=state.order.filter(key=>state.countries[key].factionId===country.factionId).indexOf(country.id);
     return mix(base,rank%2 ? "#ffffff" : "#08131a",Math.min(.32,Math.ceil(Math.max(0,rank)/2)*.115));
@@ -239,9 +242,13 @@
     if (!country) return "#d9d3c6";
     const ink=countryInk(state,country,ui);
     const style=paletteId(ui?.display);
-    if (style.startsWith("rustic") || style==="vellum") return mix(ink,"#f5dba4",style.startsWith("rustic") ? .22 : .55);
-    if (ink) return mix(ink,"#fff6df",style==="signal" ? .08 : .32);
+    if (ink) return mapTint(style,ink);
     return mix(fillFor(state,country,ui),state.presentation==="admiralty" ? "#f6e6bf" : "#f6f1e6",state.presentation==="admiralty" ? .69 : .58);
+  }
+  function mapTint(style,ink) {
+    if (style.startsWith("rustic") || style==="treasure" || style==="vellum") return mix(ink,"#f5dba4",style==="vellum" ? .32 : .15);
+    if (style==="lagoon") return mix(ink,"#f4fffa",.17);
+    return mix(ink,"#fff6df",style==="signal" ? .08 : style==="porcelain" ? .12 : .24);
   }
   function chips(key) {
     return '<span class="colour-chips" aria-hidden="true">'+palettes[key].slice(1,6).map(c=>'<i style="background:'+c+'"></i>').join("")+'</span>';
@@ -250,25 +257,28 @@
     return '<button class="btn-quiet colour-open" data-act="colours">'+chips(paletteId(ui.display))+'Colours</button><a class="btn-quiet feedback-link" target="_blank" rel="noopener noreferrer" title="Private feedback test · organiser only" href="https://faultlines-table-feedback.earnestspoonbill32.chatgpt.site">Feedback · Private</a>';
   }
   function paletteChart(key) {
-    const [,water,a,b,c,d]=palettes[key];
+    const water=palettes[key][1];
+    const [a,b,c,d]=palettes[key].slice(2).map(ink=>mapTint(key,ink));
     return '<svg class="mini-chart" aria-hidden="true" viewBox="0 0 136 52" preserveAspectRatio="none">'+
       '<rect width="136" height="52" fill="'+water+'"/><path d="M0 17H136M0 35H136M34 0V52M68 0V52M102 0V52" stroke="#fff" opacity=".16"/>'+
       '<g stroke="#211c17" stroke-width=".65"><path fill="'+a+'" d="M0 0H57L51 9L41 10L38 17L29 16L25 23L14 21L10 29L0 25Z"/>'+
       '<path fill="'+b+'" d="M57 0H96L94 10L80 15L75 23L62 17L48 24L38 17L41 10L51 9Z"/>'+
       '<path fill="'+c+'" d="M96 0H136V27L117 23L110 30L96 19L85 24L75 23L80 15L94 10Z"/>'+
       '<path fill="'+d+'" d="M29 52L41 44L54 46L63 35L79 37L92 32L107 41L122 37L136 44V52Z"/></g>'+
-      '<path d="M15 36Q43 29 82 30T124 34" stroke="#fff1c9" stroke-dasharray="3 3" fill="none"/><circle cx="15" cy="36" r="2.5" fill="#fff1c9"/></svg>';
+      '<path d="M15 36Q43 29 82 30T124 34" stroke="'+(key==="treasure"?"#863d27":"#fff1c9")+'" stroke-dasharray="3 3" fill="none"/><circle cx="15" cy="36" r="2.5" fill="#fff1c9"/>' +
+      (key==="treasure" ? '<path d="M118 29l10 10m0-10l-10 10" stroke="#902e19" stroke-width="3"/>' : '')+'</svg>';
   }
   function colourSheet(ui,state) {
     const key=paletteId(ui.display);
     const swatch=id=>'<button class="palette-choice" data-act="palette" data-value="'+id+'" aria-pressed="'+(key===id)+'">'+paletteChart(id)+palettes[id][0]+'</button>';
+    const featured=["treasure","lagoon","porcelain","midnight"];
     const choices=["rustic","rusticIvory","rusticWood","rusticCopper"].map(swatch).join("");
-    const others=Object.keys(palettes).filter(id=>!id.startsWith("rustic")).map(swatch).join("");
+    const others=Object.keys(palettes).filter(id=>!id.startsWith("rustic")&&!featured.includes(id)).map(swatch).join("");
     const countries=state ? '<h3>Country colours</h3><p>Choose a swatch to override the palette for this era.</p><div class="ink-grid">'+state.order.filter(id=>id!=="open").map(id=>{
       const c=state.countries[id];
       return '<label><input type="color" data-field="country-ink" data-country="'+esc(id)+'" value="'+fillFor(state,c,ui)+'">'+esc(c.name)+'</label>';
     }).join("")+'</div>' : '<p>You can customise individual countries once the campaign begins.</p>';
-    return '<section class="modal colour-sheet" role="dialog" aria-label="Board colours"><div class="ink-head"><h2>Board colours</h2><button class="btn primary" data-act="close-modal">Done</button></div><p>Choose a map finish. Each palette colours the board, miniatures and routes in this browser.</p><h3>Rustic maps</h3><div class="palette-grid rustic-grid">'+choices+'</div><h3>Other finishes</h3><div class="palette-grid">'+others+'</div>'+countries+'<button class="btn" data-act="reset-ink">Reset palette'+(state ? ' and this era’s overrides' : '')+'</button></section>';
+    return '<section class="modal colour-sheet" role="dialog" aria-label="Board colours"><div class="ink-head"><h2>Board colours</h2><button class="btn primary" data-act="close-modal">Done</button></div><p>Choose a finish to preview it. Your choice is saved on this device.</p><h3>Signature maps</h3><div class="palette-grid rustic-grid">'+featured.map(swatch).join("")+'</div><h3>Rustic maps</h3><div class="palette-grid rustic-grid">'+choices+'</div><h3>Other finishes</h3><div class="palette-grid">'+others+'</div>'+countries+'<button class="btn" data-act="reset-ink">Reset palette'+(state ? ' and this era’s overrides' : '')+'</button></section>';
   }
 
   function campaignSvg(state) {
@@ -875,8 +885,9 @@
       const sea = state.board && state.board.kind && state.board.kind[id] === "sea";
       const unheld = !owner || t.ownerId === "open";
       const supplied = !unheld && rules.inSupply(state, id);
-      const rustic=paletteId(ui?.display).startsWith("rustic");
-      let fill = sea ? (rustic?palettes[paletteId(ui.display)][1]:"#22536e") : landFill(state, owner, ui);
+      const finish=paletteId(ui?.display);
+      const rustic=finish.startsWith("rustic") || finish==="treasure";
+      let fill = sea ? (finish==="classic"?"#22536e":palettes[finish][1]) : landFill(state, owner, ui);
       let badge = "";
       if (layer === "strength") {
         badge = strength;
@@ -2878,7 +2889,7 @@
       production: '<span>Base production</span><span class="yield-key">0 &nbsp; 1 &nbsp; 2 &nbsp; 3 &nbsp; 4+</span><span>Before bonuses and losses</span>'
     }[atlasMode(ui)] || ringKey;
     return '<div class="map-status"><strong>' + esc((state.seasons[state.season] || "Spring") + " " + state.year) + "</strong><span>" + esc(active ? tableName(state,active.id) : "") + "</span><span>" + who + "</span></div>" +
-      (state.presentation === "admiralty" || /^(rustic|vellum)/.test(paletteId(ui.display)) ? chartRose() : "") +
+      (state.presentation === "admiralty" || /^(rustic|vellum|treasure)/.test(paletteId(ui.display)) ? chartRose() : "") +
       '<div class="atlas-readout" hidden></div>' +
       (legend ? '<div class="map-legend" aria-label="Map legend">' + legend + "</div>" :
       '<div class="map-legend" aria-label="Map legend"><span><i class="swatch attack"></i>Attack</span><span><i class="swatch move"></i>Move</span><span><i class="swatch sea"></i>Sea</span><span><i class="swatch rail"></i>' + rail + "</span></div>") +
@@ -3233,7 +3244,7 @@
     const seasonOptions = seasons.map(function (name, index) {
       return '<option value="' + index + '"' + (index === startSeason ? " selected" : "") + ">" + name + "</option>";
     }).join("");
-    return '<div class="setup"><header class="setup-bar"><div class="brand">' + mark() + "<div><h1>FAULTLINES</h1><p>v80 · Eight campaigns · One world table</p></div></div>" +
+    return '<div class="setup"><header class="setup-bar"><div class="brand">' + mark() + "<div><h1>FAULTLINES</h1><p>v81 · Eight campaigns · One world table</p></div></div>" +
       '<div class="row-actions setup-start"><button class="btn primary" data-act="start">Begin campaign</button>' + touchButton(ui) + colourButton(ui) + '<button class="btn-quiet" data-act="rules">Rules</button></div></header>' +
       "<p class=\"lede\">Choose an era and a country, or try a battle before starting your campaign.</p>" +
       '<div class="row-actions practice-entry"><button class="btn" data-act="practice">Try a Faultline</button><button class="btn" data-act="channel-practice">English Channel · 1588</button><span>Play both sides · Your saved campaign stays untouched.</span></div>' +

@@ -19,6 +19,13 @@ assert.equal(save(classic).territories["british-isles"].units.infantry,undefined
 assert.equal(extra.territories["british-isles"].units.destroyer,1);
 assert.equal(new Set(render.paletteNames.filter(id=>id.startsWith("rustic")).map(palette=>
   render.countryInk(extra,extra.countries.britain,{display:{palette}}))).size,4);
+const signature=["treasure","lagoon","porcelain","midnight"];
+const channel=r.channelPractice();
+for (const palette of signature) assert.equal(render.paletteId({palette}),palette);
+for (const [campaign,id] of [[channel,"channel"],[extra,"british-isles"]]) {
+  const fills=signature.map(palette=>render.atlasData(campaign,{display:{palette,layer:"political"}})[id].fill);
+  assert.equal(new Set(fills).size,signature.length);
+}
 let s=r.channelPractice();
 assert.equal(r.battleTerrain(s,"channel").key,"strait");
 assert.equal(r.battleTerrain(s,"atlantic").key,"ocean");

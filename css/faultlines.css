@@ -1387,16 +1387,16 @@ body[data-presentation=admiralty] :is(.zoom-bar,.map-status,.map-legend) {backgr
 :is(#world-map,#world-body,#network) .journey.latest .trace {stroke-width:3.5}
 /* Table finishes are local preferences. The same game can be played in any palette. */
 body[data-palette=fjord]{--deep:#101f38;--shelf:#286290;--edge:#94d6fc;--panel:#213955}
-body[data-palette=lagoon]{--deep:#03262e;--shelf:#0d706c;--edge:#8be6cf;--panel:#104746}
+body[data-palette=lagoon]{--deep:#0b202a;--shelf:#246d77;--edge:#a0f2df;--panel:#193e46}
+body[data-palette=treasure]{--deep:#291b17;--shelf:#ebcd93;--edge:#f6cf87;--panel:#553528;--sea-paper:#f5dda9;--sea-rim:#b98a50}
+body[data-palette=porcelain]{--deep:#17263a;--shelf:#c6dce0;--edge:#f4d59e;--panel:#2d4258}
+body[data-palette=midnight]{--deep:#121525;--shelf:#344768;--edge:#dedaff;--panel:#292d47}
 body[data-palette=dusk]{--deep:#1c162f;--shelf:#51417b;--edge:#f3bd93;--panel:#392952}
 body[data-palette=signal]{--deep:#08111b;--shelf:#182c42;--edge:#ffdc72;--panel:#132136}
 body[data-palette]:not([data-palette=classic]) :is(.shell,.setup) {--brass:var(--edge);--line:color-mix(in srgb,var(--edge) 32%,transparent);background:var(--deep)}
 body[data-palette]:not([data-palette=classic]) :is(#table-surface>.topbar,.setup-bar,.briefing,.dispatch-head,.turn-status) {background:linear-gradient(115deg,var(--panel),var(--deep));color:#fff4e0}
 body[data-palette]:not([data-palette=classic]) :is(.turn-track,.atlas-tools,.turn-actions,.zoom-bar,.map-menu,.table-tabs) {background:var(--deep)}
 body[data-palette]:not([data-palette=classic]) :is(.table-tabs,.atlas-tools) button[aria-pressed=true] {background:var(--panel);color:var(--edge);box-shadow:inset 0 -2px var(--edge)}
-body[data-palette]:not([data-palette=classic]) :is(#abyss,#ocean-depth) stop:first-child {stop-color:var(--shelf)}
-body[data-palette]:not([data-palette=classic]) :is(#abyss,#ocean-depth) stop:nth-child(2) {stop-color:color-mix(in srgb,var(--deep) 62%,var(--shelf))}
-body[data-palette]:not([data-palette=classic]) :is(#abyss,#ocean-depth) stop:last-child {stop-color:var(--deep)}
 :is(body,#world-body,#network)[data-palette=signal] .territory.quiet {opacity:1}
 :is(body,#world-body,#network)[data-palette=signal] .t-label {fill:#08111b;stroke:white;stroke-width:4;paint-order:stroke}
 :is(body,#world-body,#network)[data-palette=signal] .sea-lane {stroke:#fff;stroke-opacity:.92}
@@ -1441,32 +1441,26 @@ body[data-palette=cobalt]{--deep:#082351;--shelf:#144d99;--edge:#b0d9ff;--panel:
 body[data-palette=noir]{--deep:#141517;--shelf:#454648;--edge:#f0ede0;--panel:#292b2e}
 /* Use the same ocean behind the entire map, including wraparound views. */
 body[data-palette]:not([data-palette=classic]) .map-frame {background:var(--deep)}
-body[data-palette]:not([data-palette=classic]) #world-map .ocean-fill {fill:var(--shelf)}
-body[data-palette]:not([data-palette=classic]) #world-camera:has(#world-body) .ocean-fill {fill:url(#ocean-depth)}
-body[data-palette]:not([data-palette=classic])[data-presentation=admiralty] #world-camera:has(#world-body) .ocean-fill {fill:url(#abyss)}
 body[data-palette]:not([data-palette=classic]) :is(.stage>.turn-bar,.stage>.side,.dispatch,.shell .turn-actions,.map-menu) {background:var(--deep)}
 body[data-palette]:not([data-palette=classic]) :is(.board-scroll,.shell .dispatch-log) {background:linear-gradient(150deg,var(--panel),var(--deep) 65%)}
 body[data-palette]:not([data-palette=classic]) .shell .btn.primary {background:var(--edge);color:#121722}
 body[data-palette]:not([data-palette=classic]) .turn-track [aria-current] {color:var(--edge);background:var(--panel)}
 body[data-palette]:not([data-palette=classic]) .setup .era-card {background:var(--deep)}
 body[data-palette]:not([data-palette=classic]) .setup .era-card:is(.on,:hover) {background:var(--panel);border-color:var(--edge);color:var(--edge)}
-body:is([data-palette^=rustic],[data-palette=vellum]) {--sea-paper:#839d94;--sea-rim:#536e6b}
+body:is([data-palette^=rustic],[data-palette=vellum],[data-palette=treasure]) {--sea-paper:#839d94;--sea-rim:#536e6b}
 body[data-palette=vellum] {--sea-paper:#bdd3c7;--sea-rim:#829f9b}
-body:is([data-palette^=rustic],[data-palette=vellum]) #world-map :is(#abyss,#ocean-depth) stop:first-child {stop-color:var(--sea-paper)}
-body:is([data-palette^=rustic],[data-palette=vellum]) #world-map :is(#abyss,#ocean-depth) stop:nth-child(2) {stop-color:color-mix(in srgb,var(--sea-paper) 70%,var(--sea-rim))}
-body:is([data-palette^=rustic],[data-palette=vellum]) #world-map :is(#abyss,#ocean-depth) stop:last-child {stop-color:var(--sea-rim)}
-body:is([data-palette^=rustic],[data-palette=vellum]) .map-frame {background:var(--sea-rim)}
-body:is([data-palette^=rustic],[data-palette=vellum]) #map-slot:after {
+body:is([data-palette^=rustic],[data-palette=vellum],[data-palette=treasure]) .map-frame {background:var(--sea-rim)}
+body:is([data-palette^=rustic],[data-palette=vellum],[data-palette=treasure]) #map-slot:after {
  content:"";position:absolute;inset:0;pointer-events:none;z-index:1;mix-blend-mode:multiply;
  background:radial-gradient(ellipse at 50% 45%,transparent 45%,#66391133 100%),
  url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='190' height='190'%3E%3Cfilter id='grain'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.55 .32' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Cpath filter='url(%23grain)' opacity='.28' d='M0 0h190v190H0z'/%3E%3C/svg%3E");
  box-shadow:inset 0 0 0 2px #57361699,inset 0 0 0 5px #ffe2a733,inset 0 0 0 6px #53391999,inset 0 0 38px #45240e66
 }
-body:is([data-palette^=rustic],[data-palette=vellum]) .chart-rose {filter:sepia(.95);opacity:.82}
-:is(body,#world-body,#network):is([data-palette^=rustic],[data-palette=vellum]) .graticule {stroke:#503b224f;stroke-dasharray:3 4}
-:is(body,#world-body,#network):is([data-palette^=rustic],[data-palette=vellum]) .ocean-label {font:italic 14px Georgia,serif;letter-spacing:.16em;fill:#222d29e6}
-:is(body,#world-body,#network):is([data-palette^=rustic],[data-palette=vellum]) .sea-lane:not(.disrupted,.escorted) {stroke:#594026aa;stroke-dasharray:4 6}
-:is(body,#world-body,#network):is([data-palette^=rustic],[data-palette=vellum]) .t-label {font-family:Georgia,serif;fill:#392312;stroke:#f9e2b8}
+body:is([data-palette^=rustic],[data-palette=vellum],[data-palette=treasure]) .chart-rose {filter:sepia(.95);opacity:.82}
+:is(body,#world-body,#network):is([data-palette^=rustic],[data-palette=vellum],[data-palette=treasure]) .graticule {stroke:#503b224f;stroke-dasharray:3 4}
+:is(body,#world-body,#network):is([data-palette^=rustic],[data-palette=vellum],[data-palette=treasure]) .ocean-label {font:italic 14px Georgia,serif;letter-spacing:.16em;fill:#222d29e6}
+:is(body,#world-body,#network):is([data-palette^=rustic],[data-palette=vellum],[data-palette=treasure]) .sea-lane:not(.disrupted,.escorted) {stroke:#594026aa;stroke-dasharray:4 6}
+:is(body,#world-body,#network):is([data-palette^=rustic],[data-palette=vellum],[data-palette=treasure]) .t-label {font-family:Georgia,serif;fill:#392312;stroke:#f9e2b8}
 :is(body,#world-body,#network)[data-palette=cobalt] .graticule {stroke:#90d6ff77;stroke-dasharray:none}
 body[data-palette=noir] #piece-layer {filter:grayscale(.9) drop-shadow(1px 2px 1px #08182270)}
 .turn-tools {display:flex;gap:4px;align-items:center;margin-left:auto;flex-shrink:0}
@@ -1760,3 +1754,70 @@ body #app :is(.btn,.btn-quiet,.btn-danger):active:not(:disabled) {box-shadow:ins
 .front-notice p {margin:4px 0 8px;font-size:13px}
 .battle-overlay .hold-front summary {font-weight:650;color:#ffcd7e}
 @media(max-width:1360px){.shell .topbar .brand-copy {display:none}.shell .topbar .brand {min-width:0}}
+
+/* V81. Keep the open water continuous beneath all three map copies. */
+body[data-palette]:not([data-palette=classic]) #app #world-map .ocean-fill {fill:transparent}
+body[data-palette]:not([data-palette=classic]) #map-slot {
+ background:var(--water,radial-gradient(ellipse at 46% 32%,var(--sea-paper,var(--shelf)),var(--sea-rim,color-mix(in srgb,var(--shelf) 68%,#172331)) 94%));
+ outline:1px solid color-mix(in srgb,var(--edge) 65%,transparent);outline-offset:-1px
+}
+body[data-palette=treasure] {
+ --water:radial-gradient(ellipse at center,transparent 54%,#77411a50),
+ repeating-linear-gradient(90deg,transparent 0 24%,#7b451719 24.9%,#fff4c94a 25%,transparent 25.7% 50%),
+ linear-gradient(177deg,#eed09a,#f6e1b3 38%,#e2ba7c);
+ --card:#392620;--ink:#fff0d5;--muted:#dcc5a3
+}
+body[data-palette=treasure] #app #map-slot:after {
+ box-shadow:inset 0 0 0 3px #593119,inset 0 0 0 6px #ffe4a5,inset 0 0 0 7px #6c4024,inset 0 0 55px #69320888
+}
+body[data-palette=treasure] .map-frame .chart-rose {filter:sepia(.65) drop-shadow(0 1px 1px #59301988);opacity:.96}
+:is(body,#world-body,#network)[data-palette=treasure] .sea-lane:not(.disrupted,.escorted) {stroke:#8b3b20;stroke-dasharray:5 5;stroke-linecap:round}
+:is(body,#world-body,#network)[data-palette=treasure] .ocean-label {fill:#69401f}
+body[data-palette=lagoon] {
+ --water:radial-gradient(ellipse 58% 36% at 27% 0%,#9df8e679,transparent),
+ radial-gradient(ellipse 54% 60% at 96% 58%,#8d8ae054,transparent),
+ radial-gradient(ellipse 72% 43% at 48% 100%,#42e1c369,transparent),
+ linear-gradient(158deg,#328c8e,#226f7a 40%,#174356 78%,#1b6567);
+ --card:#102f38;--ink:#effffb;--muted:#bdd8d6
+}
+body[data-palette=lagoon] #map-slot:after {
+ content:"";position:absolute;inset:0;pointer-events:none;
+ box-shadow:inset 0 0 0 1px #bcffed99,inset 0 0 26px #9af6e637
+}
+:is(body,#world-body,#network)[data-palette=lagoon] .ocean-label {fill:#d0fff5bb;letter-spacing:.22em}
+:is(body,#world-body,#network)[data-palette=lagoon] .sea-lane:not(.disrupted,.escorted) {stroke:#cbfff2;stroke-dasharray:2 7;stroke-linecap:round}
+:is(#world-map,#world-body,#network)[data-palette=lagoon] .territory:not(.selected,.legal-move,.legal-attack,.front-target,.interest) path {stroke:#153c49;stroke-width:.85}
+body[data-palette=porcelain] {--water:linear-gradient(160deg,#e0edef,#c6dce0 52%,#a0bdc7);--card:#203348}
+:is(body,#world-body,#network)[data-palette=porcelain] .ocean-label {fill:#334f65}
+:is(body,#world-body,#network)[data-palette=porcelain] .graticule {stroke:#284e672c}
+:is(body,#world-body,#network)[data-palette=porcelain] .sea-lane:not(.disrupted,.escorted) {stroke:#2e506caa}
+body[data-palette=midnight] {--water:radial-gradient(ellipse at 72% 15%,#526589,#344768 54%,#243553);--card:#222639}
+:is(#world-map,#world-body,#network)[data-palette]:not([data-palette=classic],[data-palette=signal])[data-layer=political] .territory.quiet {opacity:.91}
+body[data-palette]:not([data-palette=classic]) #app :is(.card,.modal,.map-menu,.setup-start,.dispatch,.table-tabs,.side,.turn-bar) {
+ background-color:var(--deep);border-color:color-mix(in srgb,var(--edge) 28%,transparent)
+}
+body[data-palette]:not([data-palette=classic]) #app :is(input:not([type=color],[type=checkbox],[type=radio],[type=range]),select,textarea,option) {
+ background:var(--deep);color:#fff7e9;border-color:color-mix(in srgb,var(--edge) 42%,transparent)
+}
+body[data-palette]:not([data-palette=classic]) #app .btn.primary:not(:disabled) {
+ background:linear-gradient(color-mix(in srgb,var(--edge) 76%,white),var(--edge));color:#101c22;border-color:var(--edge)
+}
+body[data-palette]:not([data-palette=classic]) #app .btn.primary:hover:not(:disabled) {filter:brightness(1.09)}
+body[data-palette]:not([data-palette=classic]) #app :is(.setup,.shell) {accent-color:var(--edge)}
+body #app .colour-sheet .palette-choice {position:relative;line-height:1.25;text-align:center;text-wrap:balance}
+.palette-choice[aria-pressed=true]:after {content:"✓";position:absolute;right:4px;top:4px;width:20px;line-height:20px;border-radius:50%;background:#172129;color:#fff;border:1px solid currentColor}
+body #app .colour-sheet h3 {font:600 12px var(--sans);letter-spacing:.13em;text-transform:uppercase;color:var(--edge,#e8cc99);margin:16px 0 8px}
+body #app .colour-sheet .palette-grid {margin-top:6px}
+body #app .colour-sheet .ink-head {background:var(--deep,#101e29);z-index:2}
+@media(min-width:1050px){
+ .shell .modal-back:has(.colour-sheet) {justify-content:flex-end;background:transparent}
+ .shell .modal-back .colour-sheet {width:385px;max-height:95vh;box-shadow:0 6px 34px #0007}
+ .shell .colour-sheet .rustic-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+body[data-palette]:not([data-palette=classic]) #app :is(.economy-figures span,.unit-order .qty-sign,.force-row,#research .buy-cell,.attack-panel,.inspect-hud,.atlas-readout,.zoom-bar,.map-status,.seat-card,.standings,.pact-panel,.more-table,.touch-order) {
+ background:color-mix(in srgb,var(--deep) 65%,var(--panel));color:#fff6e2
+}
+body[data-palette=treasure] .map-frame:after {box-shadow:inset 0 0 16px #58291a55}
+body[data-palette=treasure] #tide path {stroke:#80582b}
+:is(#world-map,#world-body,#network)[data-palette=lagoon] :is(.place-label,.t-label) {fill:#102d3a;stroke:#e5fffa;paint-order:stroke;stroke-width:2.4px}
+:is(#world-map,#world-body,#network)[data-palette=treasure] .place-label {fill:#381906;stroke:#fbe7b9;paint-order:stroke;stroke-width:2px}
