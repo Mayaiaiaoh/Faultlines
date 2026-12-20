@@ -4,6 +4,14 @@ A browser grand-strategy board game. Choose from eight timeline campaigns or nin
 
 There are no runtime dependencies. The rules live in plain JavaScript and do not import a game framework. Forces are original low-poly models drawn with WebGL on the flat map. Three.js is not used.
 
+## v85 · Conquer
+
+Choose **Conquer** on the opening screen. Solo gives you Amber. Pass & play lets two to four people share the device. Watch AI runs the whole table. Pause to advance one decision or volley with **Step**. Select the speed button to cycle through 1×, 2× and 0.5×. Home stops the timer. Resume Conquer restores the same board and turn, including a battle in progress, with automatic play paused.
+
+The game deals the sixteen atlas sectors and shuffles the order. Each side places three reinforcements, launches up to two assaults and can move troops once to an adjoining friendly sector. Every sector keeps a garrison. Send up to four troops per attack. Roll or withdraw on the battle board. The first volley uses the local terrain bonus. If both groups would fall together, the defender keeps one troop. Take ten sectors or lead after ten rounds. Tied leaders share the win.
+
+The browser stores this game separately from the campaign under `faultlines.conquer.v1`. Use the same browser and address to resume. The offline build command is `node tools/standalone.js Faultlines-v85.html`.
+
 ## v84 naval edition
 
 Choose **Battles** to play Gettysburg or eight naval encounters. **Pacific campaign** selects Coral Sea. After each outcome choose the next battle to continue through Midway, Eastern Solomons, Philippine Sea and Leyte Gulf. You can also start at any of those engagements. The game carries your side and chronicle forward. Each scenario resets fleet strengths. **Save** downloads a battle file and **Load file** restores it without using the campaign autosave slot.

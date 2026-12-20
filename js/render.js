@@ -3443,7 +3443,7 @@
       (ui.resumeOk?'<button class="btn resume-beacon" data-act="resume">▶ &nbsp; Resume saved campaign</button>':'')+
       '<div class="row-actions"><button class="btn-quiet" data-act="load-open">Load file</button><button class="btn-quiet" data-act="rules">Rules</button></div></header>'+
       (ui.notice||ui.resumeError?'<p class="notice">'+esc(ui.notice||ui.resumeError)+'</p>':'')+
-      '<nav class="launch-nav">'+nav+'</nav><main class="launch-body"><section class="launch-list">'+
+      '<nav class="launch-nav">'+nav+'<button class="btn conquer-entry" data-act="conquer">Conquer <span aria-hidden="true">↗</span></button></nav><main class="launch-body"><section class="launch-list">'+
       (tab==="campaigns"||tab==="battles"?
         '<h3>'+(battle?'Standalone battles':'Choose a campaign')+'</h3>'+
         (battle?'<button class="pacific" data-act="era" data-era="coral"><strong>Pacific campaign &nbsp; →</strong> Coral Sea to Leyte Gulf · 5 linked battles</button>':'')+
@@ -3560,7 +3560,7 @@
     frame.style.setProperty("--front-y", top + "px");
   }
 
-  const api = { commandReport, passScreen, banter, paletteId, paletteNames:Object.keys(palettes), countryInk, routePoints: routePoints, nearestX: nearestX, moveEntries: moveEntries, chatEntries: chatEntries, chatSeats: chatSeats, atlasData: atlasData, setup: setup, game: game, actingId: actingId, mapSvg: mapSvg, paintMap: paintMap, syncMapZoom: syncMapZoom, orderDraft: orderDraft, orderLabel: orderLabel, advise: advise, placeBattle: placeBattle, routeMarkup: routeMarkup };
+  const api = { battleRanks,diceTray,commandReport, passScreen, banter, paletteId, paletteNames:Object.keys(palettes), countryInk, routePoints: routePoints, nearestX: nearestX, moveEntries: moveEntries, chatEntries: chatEntries, chatSeats: chatSeats, atlasData: atlasData, setup: setup, game: game, actingId: actingId, mapSvg: mapSvg, paintMap: paintMap, syncMapZoom: syncMapZoom, orderDraft: orderDraft, orderLabel: orderLabel, advise: advise, placeBattle: placeBattle, routeMarkup: routeMarkup };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   g.FLRender = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

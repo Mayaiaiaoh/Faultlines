@@ -2057,3 +2057,128 @@ body[data-hd=on] .coastal-shelf .rim {transform:translateY(calc(var(--lift) * va
 
 #map-slot .piece-underlay b[data-ship] svg{height:auto;display:block}
 #world-body .territory.selected path {stroke:none!important}
+
+/* v85 · shared controls */
+#app {--control-bg:#243538;--control-line:#466065;--control-text:#ecf6f5;--control-accent:#8ce3cd;--control-type:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+body #app :is(.launch,.shell,.modal,.cq) :is(button.btn,button.btn-quiet,button.btn-danger,button.era-card,button.choice,button.holding,.table-tabs button,.atlas-tools button,.zoom-bar button):not(.resume-beacon) {
+  font-family:var(--control-type);font-weight:600;letter-spacing:0;text-shadow:none;
+  background:var(--control-bg);border:1px solid var(--control-line);color:var(--control-text);
+  border-radius:10px;box-shadow:none;transition:background-color .16s,border-color .16s,color .16s,box-shadow .16s;
+}
+body #app :is(.launch,.shell,.modal,.cq) :is(button.btn-quiet,.table-tabs button,.atlas-tools button) {background:#162628;color:#cedfdf;border-color:#394d51}
+body #app :is(.launch,.shell,.modal,.cq) button:is(.btn.primary,.roll-wait,.conquer-entry):not(.resume-beacon) {background:var(--control-accent);border-color:var(--control-accent);color:#082c29;font-weight:750;box-shadow:0 3px 12px #0e2e2b33}
+body #app :is(.launch,.shell,.modal,.cq) button.btn-danger {color:#ffccc3;background:#422a2d;border-color:#a75750}
+body #app :is(.launch,.shell,.modal,.cq) button:is(.btn,.choice,.era-card,.holding,.table-tabs button,.atlas-tools button):is(.on,[aria-pressed=true]):not(.resume-beacon) {
+  background:#153f3d;color:#aff6e6;border-color:#73dcc1;box-shadow:inset 0 0 0 1px #73dcc12b;
+}
+body #app :is(.launch,.shell,.modal,.cq) button:is(.btn,.btn-quiet,.btn-danger,.era-card,.holding,.choice,.table-tabs button,.atlas-tools button):not(:disabled):hover {filter:brightness(1.1);border-color:#b5f4e4}
+#app :is(.launch,.shell,.modal,.cq) button:focus-visible {outline:3px solid #9bfbe4;outline-offset:2px}
+#app :is(.launch,.shell,.modal,.cq) button:disabled {opacity:.5;cursor:not-allowed}
+#app :is(.launch,.cq) :is(.btn,.btn-quiet,.choice,.era-card,.pacific,select) {min-height:44px;font:600 14px var(--control-type);padding:10px 15px}
+#app .launch .resume-beacon {border-radius:12px;font-family:var(--control-type)}
+#app .launch .launch-nav {gap:8px}
+#app .launch .conquer-entry {margin-left:auto;min-width:138px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.launch .conquer-entry span {font-size:18px}
+#app .launch .era-card h2 {font:650 16px/1.3 var(--control-type)}
+#app .launch .era-card p {font:500 12px/1.4 var(--control-type)}
+#app .launch .era-card.on {position:relative;padding-right:35px}
+#app .launch .era-card.on:after {content:"✓";position:absolute;right:12px;top:calc(50% - 10px);font-size:16px;color:var(--control-accent)}
+#app .launch .pacific {background:#164862;border:1px solid #43859a;border-radius:10px;line-height:1.5}
+#app .launch .pacific strong {color:#a2f2e6}
+#app .launch .dispatch-brief button {min-height:49px;font-size:16px}
+#app .shell :is(.turn-actions,.battle-overlay,.modal) button.btn {min-height:36px}
+@media(pointer:coarse){#app .shell :is(.turn-actions,.battle-overlay,.modal) button.btn{min-height:44px}}
+@media(max-width:730px){
+ #app .launch .launch-nav {gap:4px;grid-template-columns:repeat(4,minmax(0,1fr))}
+ #app .launch .launch-nav .btn {font-size:12px;padding:6px 1px}
+ #app .launch .launch-nav .conquer-entry {grid-column:1/-1;width:100%;padding:8px 16px;font-size:15px}
+ #app .launch .era-card {padding:8px}
+ #app .launch .era-card h2 {font-size:14px}
+ #app .launch .era-card.on {padding-right:24px}
+ #app .launch .era-card.on:after {right:6px}
+ #app .launch .setup-bar .btn-quiet {padding:7px;font-size:12px}
+}
+
+/* Conquer */
+.cq {--felt:#112f31;--bone:#e8f8f2;--rim:#39585d;--hit:#9deacf;--brass:#9deacf;min-height:100dvh;font:15px/1.5 var(--control-type);color:#e8f1f1;background:radial-gradient(ellipse at top left,#183b40,transparent 65%),#0b171d;padding:clamp(12px,2vw,30px)}
+.cq h1,.cq h2,.cq h3,.cq p {margin:0 0 12px}
+.cq h1 {font:750 clamp(46px,7vw,86px)/1.1 var(--control-type);letter-spacing:-.06em;margin:4vh 0}
+.cq h2 {font:680 24px/1.2 var(--control-type);letter-spacing:-.03em}
+.cq h3 {font:650 16px/1.3 var(--control-type);margin-top:14px}
+.cq small {font:600 11px/1.5 var(--control-type);color:#9ec1c6;letter-spacing:.09em}
+.cq p {color:#b7cdd1;font-size:14px}
+.cq header,.cq-row,#cq-clock,#cq-scores {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cq header {justify-content:space-between;border-bottom:1px solid #fff2;padding-bottom:12px}
+.cq header h2 {margin:0}
+.cq-menu>* {max-width:1000px;margin-inline:auto}
+.cq-options {display:grid;grid-template-columns:1fr 1fr;gap:clamp(16px,4vw,54px)}
+.cq-options section {min-width:0}
+.cq-brief,#cq-panel,.cq-world,.cq-help {border:1px solid #334952;border-radius:18px;background:#102128;padding:20px}
+#app .cq .cq-mode {width:100%;text-align:left;display:grid;gap:6px;padding:16px 18px;margin:0 0 10px}
+.cq-mode b {font-size:18px}
+.cq-mode span {font-size:13px;font-weight:450;line-height:1.4;color:#c1d5d4}
+.cq-row .btn {flex:auto}
+.cq-wide {width:100%;margin-top:10px}
+.cq-game {display:grid;height:100dvh;grid-template-rows:auto minmax(0,1fr);gap:14px}
+.cq-layout {display:grid;grid-template-columns:minmax(0,1fr) clamp(360px,33vw,505px);gap:14px;min-height:0}
+.cq-world {display:grid;grid-template-rows:auto minmax(0,1fr) minmax(90px,20%);overflow:hidden;padding:0}
+#cq-scores {padding:10px;justify-content:space-around}
+#cq-scores>span {padding:5px 8px;border:1px solid transparent;border-radius:9px}
+#cq-scores .current {border-color:#addad5;background:#ffffff0d}
+.cq-team {color:var(--team);font-weight:650;font-size:14px;white-space:nowrap}
+.cq-team:before {display:inline-block;content:"";border-radius:50%;width:9px;height:9px;background:currentColor;margin-right:6px}
+.cq-chart {position:relative;overflow:hidden;background:radial-gradient(ellipse,#163e50,#081e2d)}
+.cq-map {position:absolute;inset:0;width:100%;height:100%;overflow:hidden;touch-action:manipulation}
+.cq-camera {transform-origin:0 0;transition:transform .65s ease-in-out}
+.cq-map [data-cq] {cursor:pointer;transition:opacity .2s}
+.cq-map [data-cq]:hover {opacity:1;filter:brightness(1.2)}
+.cq-map text,#cq-routes {pointer-events:none}
+.cq-zoom {position:absolute;bottom:9px;left:9px;display:flex;gap:4px}
+#app .cq-zoom button {padding:6px 12px;min-width:40px;min-height:38px}
+#cq-panel,#cq-log {overflow:auto;scrollbar-width:thin;min-width:0}
+#cq-panel h2 {margin-top:6px}
+.cq-list {display:grid;gap:6px;margin:10px 0}
+#app .cq-list button {display:flex;justify-content:space-between;text-align:left;gap:10px}
+.cq-list b {color:#adf4e4}
+#cq-log {padding:10px 16px;font-size:13px}
+#cq-log .cq-team {font-size:12px;display:inline-block;min-width:97px}
+#cq-log div {padding:3px 0}
+.cq-battle .front-side,.cq-battle .opponents>section {min-width:0}
+.cq-battle .rank {flex-wrap:wrap;padding:4px 0}
+.cq-battle .landscape button {background:#254853;color:#cdf8ed}
+.cq-battle .dice-tray {border:1px solid var(--rim);margin:12px 0}
+.cq-battle .btn+.btn {margin-left:8px}
+.cq-battle .landing {gap:5px}
+.cq-battle .cube .die {width:28px;height:28px}
+.cq-battle .lane h4 strong {float:none;display:block}
+.cq-warning {color:#ffbc94}
+.cq-help {width:min(92vw,460px);min-height:0;max-height:90dvh;margin:auto}
+.cq-help::backdrop {background:#050f18bb}
+@media(max-width:850px){
+ .cq-options,.cq-layout {grid-template-columns:1fr}
+ .cq-game {height:auto;display:block}
+ .cq-layout {margin-top:10px}
+ .cq-game header {position:sticky;top:0;background:#11272d;z-index:2;padding:8px}
+ .cq-game header h2 {font-size:19px}
+ .cq-world {grid-template-rows:auto clamp(210px,53vw,360px) 73px}
+ #cq-scores {gap:2px;padding:5px}
+ #cq-scores>span {padding:3px}
+ .cq-team {font-size:12px}
+ #app .cq-game header .btn {font-size:13px;padding:8px 10px}
+ #cq-panel {padding:14px}
+ .cq-menu h1 {margin:18px auto}
+ .cq-battle .castings canvas+canvas {display:none}
+}
+@media(prefers-reduced-motion:reduce){.cq-camera,.cq-map [data-cq],#app button{transition:none!important}}
+#app .dice-tray .cube .die {padding:4px;grid-template-rows:repeat(3,1fr)}
+#app .dice-tray .cube .die i {width:5px;height:5px}
+#app .cq-battle .cube .die i {width:4px;height:4px}
+#app .cq .cq-controls {display:flex;flex-wrap:wrap;gap:6px;position:sticky;bottom:0;background:#102128;padding:7px 0}
+#app .cq .cq-controls button {flex:auto;margin:0}
+#app .cq .cq-controls .primary {flex:2}
+.cq-menu .cq-row {display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+#app .cq-menu .cq-row .btn {padding:8px 4px}
+.cq-chart .cq-map {touch-action:pan-y}
+.cq-map.magnified {touch-action:none;cursor:grab}
+.cq-map.dragging .cq-camera {transition:none}
+.cq-map.dragging {cursor:grabbing}

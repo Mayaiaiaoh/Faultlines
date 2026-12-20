@@ -1569,6 +1569,15 @@
   }
 
   function onClick(event) {
+    if(ui.screen==="conquer")return;
+    if(ui.screen==="setup"&&event.target.closest("[data-act]")?.dataset.act==="conquer"){
+      halt();
+      ui.screen="conquer";
+      window.FLConquer.mount(document.getElementById("app"),casting,()=>{
+        ui.screen="setup";draw();
+      });
+      return;
+    }
     const piece=event.target.closest?.(".piece-handle");
     if (piece && !event.detail && !piece.dataset.place && !ui.fullAuto) {
       ui.suppressMapClick=false;
@@ -2429,6 +2438,7 @@
   }
 
   function onKey(event) {
+    if(ui.screen==="conquer")return;
     if (state?.awaitingSeat) return;
     if (event.key==="Escape" && document.getElementById("banter-list")?.hidden===false) {
       document.querySelector(".banter-open").click();return;
