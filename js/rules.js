@@ -1152,6 +1152,47 @@
     }
   }
 
+  // A seat may command several countries. Keep their individual treasuries and phases.
+  function itinerary(state,ids,origin) {
+    const remaining=new Set(ids), route=[];
+    const point=id=>state.board?.points?.[id] || map.stations?.[id]?.land ||
+      (p=>[p.x,p.y])(map.point(id,"land")||{x:0,y:0});
+    let here=origin;
+    while(remaining.size) {
+      const [x,y]=point(here);
+      let best,score=Infinity;
+      for(const id of remaining) {
+        const [u,v]=point(id), dx=Math.abs(x-u);
+        const d=Math.min(dx,3600-dx)**2+(y-v)**2;
+        if(d<score){score=d;best=id;}
+      }
+      route.push(best);remaining.delete(best);here=best;
+    }
+    return route;
+  }
+
+  function drawOrder(state,names,random=Math.random){
+    const groups=new Map(), waiting=[];
+    for(const id of state.order){
+      const c=state.countries[id];
+      if(c.control==="dormant" || c.eliminated){waiting.push(id);continue;}
+      const player=c.control==="human" && names[id]?.trim().toLowerCase();
+      const key=player?"player:"+player:"country:"+id;
+      if(!groups.has(key)) groups.set(key,[]);
+      groups.get(key).push(id);
+    }
+    const seats=[...groups.values()];
+    for(let i=seats.length-1;i>0;i--){
+      const j=Math.floor(random()*(i+1));
+      [seats[i],seats[j]]=[seats[j],seats[i]];
+    }
+    state.order=seats.flatMap(ids=>{
+      const capital=id=>state.countries[id].capital;
+      const home=ids.includes(state.seats.playerCountryId)?state.seats.playerCountryId:ids[0];
+      return itinerary(state,ids.map(capital),capital(home)).flatMap(k=>ids.filter(id=>capital(id)===k));
+    }).concat(waiting);
+  }
+
   function rotateOrder(state) {
     if (state.seats.role !== "player" || !state.seats.playerCountryId) return;
     const index = state.order.indexOf(state.seats.playerCountryId);
@@ -1344,7 +1385,8 @@
       }
     }
     applySetupSeats(state, setup);
-    rotateOrder(state);
+    if(setup.randomStart && state.mode==="turn") drawOrder(state,setup.tableNames||{},setup.orderRandom);
+    else rotateOrder(state);
     ensureWorks(state);
     pushLog(state, {
       kind: "system",
@@ -2195,6 +2237,7 @@
     else if (["north-africa","middle-east"].includes(id)) key="desert";
     else if (["russia","subsahara","vietnam","hanoi","china"].includes(id)) key="woods";
     else if (["gettysburg","france","germany","flanders","saigon","westminster"].includes(id)) key="town";
+    if(eraOf(state)?.terrain) key=eraOf(state).terrain;
     const [name,side,order]={
       plains:["Open country","attacker","Open ground"],
       ridge:["High ground","defender","Ridge cover"],
@@ -3241,6 +3284,14 @@
     const key = (era && era.objectives && era.objectives.decide) || watch[0];
     const prize = key && state.territories[key];
     const holder = prize && state.countries[prize.ownerId];
+    if (era.terrain) {
+      state.battleDay=era.battleDays;
+      const winner=holder && holder.id!=="open" ? holder : state.countries.east;
+      const reason=holder===winner ? winner.name+" holds "+prize.name+" after day "+era.battleDays+"." :
+        state.countries.west.name+" failed to secure "+prize.name+" by the deadline.";
+      declareWinner(state,factionById(state,winner.factionId),reason);
+      return state;
+    }
     let reason;
     if (holder && holder.factionId === "confederacy") {
       reason = "Day " + state.battleDay + " ends. The Army of Northern Virginia holds " + prize.name + ", so the Confederate objective is met. This is the scenario objective, not a claim that the historical battle ended this way.";
@@ -3395,7 +3446,9 @@
           }
         }
         state.turnIndex = index;
+        const previousName=state.tableNames?.[state.activeCountryId];
         beginTurn(state);
+        if(state.awaitingSeat && previousName && previousName.toLowerCase()===state.tableNames?.[state.activeCountryId]?.toLowerCase()) acceptSeat(state,state.activeCountryId);
         const arrived = state.countries[state.activeCountryId];
         if (arrived && arrived.inactive && arrived.control === "human" && (guard || 0) < order.length) {
           return advanceTurn(state, (guard || 0) + 1);
@@ -4062,6 +4115,7 @@
     const mapped = mapSuccessor(current, next, state);
     const setup = {
       eraId: next.id,
+      randomStart:!!current.terrain,
       mode: state.mode,
       presentation: state.presentation,
       aiEnabled: state.settings.aiEnabled,
@@ -4279,7 +4333,7 @@
     legalAction: legalAction,
     resolveCombat: resolveCombat,
     changeAllegiance: changeAllegiance,
-    advanceTurn: advanceTurn,
+    itinerary, advanceTurn: advanceTurn,
     advanceTimeline: advanceTimeline,
     applyClockExpiry: applyClockExpiry,
     restartClock: restartClock,
@@ -4350,6 +4404,18 @@
     draftSelection: function (state, fromId, toId, keep) {
       const territory = state.territories[fromId];
       if (!territory) return {};
+      if(state.board?.kind?.[toId]==="sea"){
+        const legal=destinations(state,fromId).legal.find(t=>t.toId===toId);
+        const ships=Object.entries(legal?.units||{}).filter(([id])=>units.byId[id]?.domain==="sea");
+        const draft=Object.fromEntries(ships);
+        let left=keep|0;
+        for(const [id,n] of ships){
+          const held=Math.min(left,n);left-=held;
+          draft[id]-=held;
+          if(!draft[id]) delete draft[id];
+        }
+        return draft;
+      }
       return units.draft(readyUnits(state, territory), fromId, toId, keep | 0, friendlyOwner(state, territory.ownerId));
     },
     PHASES: PHASES,

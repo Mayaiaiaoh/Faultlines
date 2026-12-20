@@ -197,7 +197,7 @@
     const large=["carrier","battleship","ship-of-the-line"].includes(kind);
     const length=large ? .83 : .72;
     const beam=kind==="submarine" ? .112 : large ? .238 : .19;
-    base(mesh,length*2.12,beam*2+.29);
+    // Waterline hulls sit directly in the sea.
     const hull=[[-.94,.56],[-.71,1],[.47,1],[.82,.54],[1,0],[.82,-.54],[.47,-1],[-.71,-1],[-.94,-.56]]
       .map(([x,z])=>[x*length,z*beam]);
     loft(mesh,hull,.095,.149,.82,3,1);
@@ -222,13 +222,28 @@
       for(let i=-3;i<=3;i++) mesh.box(i*.20,.337,0,.105,.01,.025,2);
       mesh.box(-.23,.34,-.20,.32,.15,.132,1);
       mesh.box(-.24,.49,-.20,.15,.09,.12,4);
+      mesh.box(-.23,.58,-.20,.02,.13,.02,3);
+      mesh.box(-.23,.69,-.20,.11,.035,.025,2);
+      for(const x of [-.57,-.27,.05]){
+        mesh.box(x,.35,.12,.22,.042,.04,4);
+        mesh.box(x,.36,.12,.052,.022,.22,1);
+        mesh.box(x-.085,.38,.12,.037,.062,.02,2);
+      }
     } else if(kind==="submarine") {
       mesh.box(-.11,.27,0,.23,.16,.135,3);
       mesh.box(-.05,.43,0,.033,.135,.03,2);
     } else if(kind==="transport") {
       mesh.box(-.39,.27,0,.25,.24,.295,4);
       mesh.box(-.4,.51,0,.17,.08,.21,3);
-      for(const x of [-.09,.126,.342]) mesh.box(x,.275,0,.187,.142,.28,x<0 ? 2 : 1);
+      for(const x of [-.09,.126,.342]){
+        mesh.box(x,.275,0,.187,.142,.28,x<0 ? 2 : 1);
+        mesh.box(x,.417,0,.16,.016,.20,4);
+      }
+      for(const z of [-.16,.16]) {
+        mesh.box(.09,.32,z,.02,.245,.02,2);
+        mesh.box(.09,.55,z,.33,.02,.024,2);
+        mesh.box(-.38,.36,z,.18,.06,.055,2);
+      }
     } else {
       mesh.box(-.07,.27,0,.55,.125,.26,1);
       mesh.box(.065,.388,0,.225,.122,.226,4);

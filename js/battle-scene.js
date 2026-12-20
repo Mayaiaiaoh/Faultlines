@@ -1,7 +1,7 @@
 // A seeded miniature landscape for each theatre. Its random stream is independent of the dice.
 (function(g){
   "use strict";
-  function paint(canvas,state,item,casting) {
+  function paint(canvas,state,item,casting,high=false) {
     const terrain=g.FLRules.battleTerrain(state,item.toId);
     const {key,sea}=terrain;
     let seed=73;
@@ -22,8 +22,8 @@
     }
     const gradient=ctx.createLinearGradient(0,0,0,150);
     gradient.addColorStop(0,"#ac7951");gradient.addColorStop(.28,"#ffe1a0");
-    gradient.addColorStop(.36,sea?"#b1a573":"#d7bd77");
-    gradient.addColorStop(1,sea?"#484b32":"#7d763c");
+    gradient.addColorStop(.36,sea?"#9acad4":"#d7bd77");
+    gradient.addColorStop(1,sea?"#103754":"#7d763c");
     ctx.fillStyle=gradient;ctx.fillRect(0,0,640,150);
     oval(312,32,22,22,"#ffedb7");
     for(let i=0;i<28;i++) oval(rand()*640,rand()*35,12+rand()*44,rand()*2,"#ffebba44");
@@ -48,7 +48,7 @@
         grid[row].push(project(x,z,rise));
       }
     }
-    const tones=sea?["#87865b","#908f61","#767951","#96956c"]:sand?["#cf9252","#e6b26a","#dca258","#ba8244"]:
+    const tones=sea?["#235779","#386e85","#1c4d69","#336780"]:sand?["#cf9252","#e6b26a","#dca258","#ba8244"]:
       ["#8f904b","#ae9d53","#99984a","#bca657","#887f3b"];
     for(let row=23;row>=0;row--) for(let i=0;i<44;i++) {
       const a=grid[row],b=grid[row+1];
@@ -92,8 +92,9 @@
         ctx.fillStyle="#623e23";ctx.fillRect(x+4,y-7,4,7);
       }
     }
+    const fleet=[];
     for(const [side,right] of [["attacker",false],["defender",true]]) {
-      const bag=item[side+"s"]||item[side+"sLeft"]||{};
+      const bag=item[side+"sLeft"]||item[side+"s"]||{};
       const ids=Object.keys(bag).filter(id=>bag[id]>0 && Object.hasOwn(g.FLUnitModels.constructors,id));
       const pieces=ids.slice(0,7);
       for(let n=1;n<7;n++) for(const id of ids) if(bag[id]>n && pieces.length<7) pieces.push(id);
@@ -102,8 +103,15 @@
         const x=right?640-x0:x0,y=(row?99:131)-(g.FLUnits.byId[id]?.domain==="air"?30:0);
         const w=(row?81:104)*(pieces.length>4?.76:1);
         oval(x,y-3,w*.42,6,"#281c15a6");
-        ctx.drawImage(casting(id,right),x-w/2,y-w*.7,w,w*.7);
+        fleet.push({id,right,x,y,w});
+        if(sea) {
+          const d=right?1:-1;
+          for(const side of [-1,1]) shape("#bdfaff99",[x,y-2],[x+d*w*.6,y+side*8],[x+d*w*.36,y+side*3]);
+        }
       });
+    }
+    if(!g.FLPieces?.formation?.(ctx,fleet,high)){
+      for(const {id,right,x,y,w} of fleet) ctx.drawImage(casting(id,right),x-w/2,y-w*.7,w,w*.7);
     }
     const shade=ctx.createLinearGradient(0,115,0,150);
     shade.addColorStop(0,"#21150600");shade.addColorStop(1,"#21150699");

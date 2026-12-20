@@ -459,6 +459,49 @@
   ERAS["1947"].limits = (ERAS["1947"].limits ? ERAS["1947"].limits + " " : "") + campaigns.vietnamLimits;
   ERAS["1863"] = chronicle.gettysburg;
 
+  // Schematic sectors and game turns. Each operation adds one row.
+  const operations = [
+    ["gravelines","Spanish Armada · Gravelines",1588,3,"strait",0.1,50.52,0.54,["Spanish rear","Armada","Gravelines roads","Calais roads","Channel squadron"],{"galleon":6},{"galleon":4},"August 1588 · English fireships have scattered the Armada off Calais. Regroup the Spanish ships or keep them apart.","Spanish Armada","English Fleet","https://www.rmg.co.uk/collections/objects/rmgc-object-11755"],
+    ["trafalgar","Trafalgar",1805,3,"ocean",-8.2,35.77,0.53,["Weather column","Lee column","Allied centre","Van","Rear guard"],{"ship-of-the-line":4,"frigate":2},{"ship-of-the-line":3},"21 October 1805 · Nelson attacks in two columns. Break the Franco-Spanish line or reinforce its centre.","Royal Navy","Franco-Spanish Fleet","https://www.rmg.co.uk/stories/maritime-history/battle-trafalgar-background"],
+    ["jutland","Jutland",1916,2,"ocean",4.3,56.55,1,["German battle line","Scouting force","Skagerrak approach","Battlecruisers","Grand Fleet"],{"battleship":3,"destroyer":4},{"battleship":3,"destroyer":2},"31 May–1 June 1916 · German and British battle fleets meet in the North Sea. Force a passage before darkness.","High Seas Fleet","Grand Fleet","https://www.history.navy.mil/research/library/online-reading-room/title-list-alphabetically/b/battle-jutland-war-game.html"],
+    ["coral","Coral Sea",1942,4,"islands",152.5,-14,2,["Invasion convoy","Covering force","Moresby approach","Allied screen","Task Force 17"],{"carrier":2,"destroyer":4,"transport":2},{"carrier":2,"destroyer":2},"May 1942 · Japan advances towards Port Moresby. Keep the approaches open for the convoy or turn it back.","Japanese Navy","Allied Fleet","https://www.history.navy.mil/browse-by-topic/wars-conflicts-and-operations/world-war-ii/1942/battle-of-coral-sea.html"],
+    ["midway","Midway",1942,3,"ocean",-179.8,29,0.85,["Main body","Strike force","Midway approaches","Task Force 17","Task Force 16"],{"carrier":4,"destroyer":3},{"carrier":3,"destroyer":2},"June 1942 · Japan’s carrier force approaches Midway. Concentrate your flight decks or split the escort to cover the flank.","Japanese Navy","US Navy","https://www.history.navy.mil/about-us/leadership/director/directors-corner/h-grams/h-gram-006/h-006-1.html"],
+    ["solomons","Eastern Solomons",1942,3,"islands",161,-9.6,1.55,["Troop convoy","Carrier group","Guadalcanal route","Allied screen","US carriers"],{"carrier":2,"destroyer":3,"transport":2},{"carrier":2,"destroyer":3},"August 1942 · A Japanese reinforcement convoy is bound for Guadalcanal. Contest the sea lane east of the islands.","Japanese Navy","US Navy","https://www.history.navy.mil/content/history/nhhc/research/library/online-reading-room/title-list-alphabetically/b/battle-savo-island.html"],
+    ["marianas","Philippine Sea",1944,2,"ocean",135,14,2.3,["Mobile Fleet","Vanguard","Saipan approaches","Picket line","Task Force 58"],{"carrier":3,"battleship":1,"destroyer":3},{"carrier":4,"destroyer":3},"19–20 June 1944 · US forces are landing on Saipan. Break through their carrier screen or protect the invasion fleet.","Japanese Navy","US Navy","https://www.history.navy.mil/research/library/online-reading-room/title-list-alphabetically/i/interrogations-japanese-officials-voli.html"],
+    ["leyte","Leyte Gulf · Samar",1944,3,"strait",126.1,12.3,0.65,["Centre Force","Surface raiders","Samar waters","Escort screen","Landing fleet"],{"battleship":3,"destroyer":2},{"carrier":2,"destroyer":4},"25 October 1944 · Kurita’s ships confront US escort carriers off Samar. Drive towards the transports or shield the gulf.","Japanese Navy","US Navy","https://www.history.navy.mil/content/history/nhhc/about-us/leadership/director/directors-corner/h-grams/h-gram-038/h-038-1.html"]
+  ];
+  for(const [id,name,year,days,terrain,lon,lat,step,names,attack,defend,brief,left,right,source] of operations){
+    const naval=true;
+    const reserve=year===1588?{galleon:2}:year===1805?{frigate:2}:{destroyer:2};
+    const keys=["westHQ","approach","prize","flank","eastHQ"];
+    const areas={}, territories={},capitals={};
+    for(const key of load("./map","FLMap").ids) territories[key]={owner:"open",units:{},forces:0,production:0,defence:0,strategic:0};
+    keys.forEach((key,i)=>{
+      const x=lon+[0,1,2,2,3][i]*step, y=lat+[0,.28,.45,-.65,0][i]*step;
+      areas[key]={name:names[i],kind:naval?"sea":"land",lon:x,lat:y,mark:step*3.6};
+      const owner=i<2?"west":"east";
+      const units={...([reserve,attack,defend,reserve,reserve][i])};
+      if(id==="leyte" && i===4) units.transport=2;
+      territories[key]={owner,units,forces:load("./units","FLUnits").strengthOf(units),production:i===0||i===4?3:1,defence:i===2&&!naval?1:0,strategic:i===2?3:1};
+      if(i===0||i===4) capitals[owner]={city:names[i],lon:x,lat:y};
+    });
+    const objective="Hold "+names[2]+" at the end of day "+days+".";
+    const sides=["west","east"];
+    const factions=sides.map((side,i)=>({id:side,name:i?right:left,war:true,color:i?"#ac4c37":"#376aa1"}));
+    const countries=factions.map((f,i)=>({id:f.id,name:f.name,factionId:f.id,capital:f.id+"HQ",profile:i?"defensive":"offensive",loyalty:4,accent:f.color}));
+    const template=chronicle.gettysburg;
+    const edges=[[0,1],[1,2],[2,4],[3,4],[2,3]];
+    if(["coral","midway","trafalgar","leyte"].includes(id)) edges.push([1,3]);
+    ERAS[id]={id,name,kind:"battle",startYear:year,endYear:year,fixedSeason:year===1805||id==="leyte"?2:id==="coral"?0:1,battleDays:days,
+      terrain,units:[...new Set([...(id==="leyte"?["transport"]:[]),...Object.keys(attack),...Object.keys(defend),...Object.keys(reserve)])],
+      rails:false,next:({coral:"midway",midway:"solomons",solomons:"marianas",marianas:"leyte"})[id]||null,
+      political:brief+" "+objective,techNote:"Fleet action · One round represents a tactical watch. Carrier counters include their air groups.",
+      combat:{...template.combat},objectives:{text:objective,decide:"prize",watch:["prize","approach","flank","westHQ","eastHQ"]},
+      factions:[...factions,{...template.factions[2]}],countries:[...countries,{...template.countries[2]}],
+      board:{overlay:true,replace:[],places:{},areas,links:edges.map(([a,b])=>[keys[a],keys[b],naval]),capitals,ports:{},frame:keys},
+      opening:{open:"dormant"},order:[...sides,"open"],successors:{west:"west",east:"east"},sources:[source],limits:"Historical setting, schematic positions, game strengths and objectives. Each day represents a tactical watch.",territories};
+  }
+
   const api = { ERAS: ERAS, LIBRARY: chronicle.library };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   g.FLEras = api;

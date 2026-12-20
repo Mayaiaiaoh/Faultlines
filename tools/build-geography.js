@@ -316,6 +316,7 @@ function main() {
         area: area,
         label: false
       };
+      place.rawRings=polygon;
       places.push(place);
       featurePlaces.push(place);
       if (area > largestArea) {
@@ -367,6 +368,39 @@ function main() {
     return { name: item[0], x: p[0], y: p[1] };
   });
 
+  // Compare original edges before simplification. Adjacent polygons may
+  // simplify the very same border differently. Store shared runs by neighbour.
+  const edges=new Map();
+  function edge(a,b){return a<b?a+"|"+b:b+"|"+a;}
+  for(const [i,p] of places.entries()) for(const ring of p.rawRings){
+    for(let j=1;j<ring.length;j++){
+      const key=edge(ring[j-1],ring[j]);
+      const prior=edges.get(key);
+      edges.set(key,prior==null?i:[prior,i]);
+    }
+  }
+  for(const [i,p] of places.entries()){
+    let shared=false;
+    const runs=[];
+    for(const ring of p.rawRings){
+      let run;
+      for(let j=1;j<ring.length;j++){
+        const ids=edges.get(edge(ring[j-1],ring[j]));
+        const other=Array.isArray(ids)?ids.find(n=>n!==i && Number.isInteger(n)):undefined;
+        if(other!=null) shared=true;
+        if(!run||run.other!==other) {
+          run={other,line:[ring[j-1]]};runs.push(run);
+        }
+        run.line.push(ring[j]);
+      }
+    }
+    if(shared) p.outline=runs.map(({other,line})=>{
+      const pts=simplify(line,TOLERANCE);
+      const path=(pts.length>1?pts:line).map(([x,y])=>project(x,y).map(n=>n.toFixed(1)).join(" ")).join("L");
+      return [other??-1,"M"+path];
+    });
+  }
+
   const payload = {
     source: "Natural Earth 1:10m admin-0 countries, public domain",
     width: WIDTH,
@@ -378,7 +412,7 @@ function main() {
       return {
         name: place.name,
         territory: place.territory,
-        d: pathFromRings(place.rings),
+        d: pathFromRings(place.rings),outline:place.outline,
         x: Number(place.x.toFixed(1)),
         y: Number(place.y.toFixed(1)),
         zoom: place.zoom,

@@ -14,7 +14,8 @@
     function random(){seed=seed*16807%2147483647;return seed/2147483647;}
     waves=Array.from({length:24},(_,i)=>{
       const frequency=2*Math.pow(42,i/23);
-      const angle=(i%4===0 ? -.75 : 1.34)+(random()-.5)*1.3;
+      // Long-crested swell, crossing waves and short wind chop.
+      const angle=(i%4===0 ? -.78 : 1.27)+(random()-.5)*(i<9?.48:1.2);
       const kx=Math.round(Math.cos(angle)*frequency*1.5);
       const ky=Math.round(Math.sin(angle)*frequency);
       const phase=random()*tau;
@@ -23,7 +24,8 @@
         const p=tau*(kx*x/W+ky*y/H)+phase;
         a[n]=Math.sin(p);b[n]=Math.cos(p);
       }
-      return {a,b,x:Math.cos(angle)*.046,y:Math.sin(angle)*.046,speed:Math.sqrt(frequency)*.55};
+      const slope=i<8?.052:i<17?.039:.026;
+      return {a,b,x:Math.cos(angle)*slope,y:Math.sin(angle)*slope,speed:Math.sqrt(frequency)*.38};
     });
     return true;
   }
@@ -44,7 +46,7 @@
     for(let n=0,j=0;n<dx.length;n++,j+=4){
       const x=dx[n],y=dy[n],u=x-.13,v=y+.38;
       const reflection=Math.max(0,.42-y*.93+x*.32);
-      const glint=1/(1+145*(u*u+v*v));
+      const glint=1/(1+104*(u*u+v*v));
       data[j]=10+reflection*22+glint*110;
       data[j+1]=53+reflection*54+glint*105;
       data[j+2]=69+reflection*52+glint*90;

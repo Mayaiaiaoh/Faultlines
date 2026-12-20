@@ -60,6 +60,7 @@
     "}"
   ].join("\n");
 
+  function renderer(battle=false){
   let gl = null;
   let program = null;
   let cache = {};
@@ -76,9 +77,9 @@
   function boot(target) {
     if (!canvas) {
       canvas = document.createElement("canvas");
-      canvas.id = "piece-layer";
+      canvas.id = battle?"battle-models":"piece-layer";
     }
-    if (canvas.parentNode !== target) target.appendChild(canvas);
+    if (target && canvas.parentNode !== target) target.appendChild(canvas);
     if (gl) return true;
     gl = canvas.getContext("webgl", { alpha: true, antialias: true, premultipliedAlpha: false, preserveDrawingBuffer: true });
     if (!gl) return false;
@@ -134,7 +135,14 @@
     if (state && state.board && state.board.points && state.board.points[id]) {
       const point = state.board.points[id];
       const seaZone = state.board.kind && state.board.kind[id] === "sea";
-      if (domain === "sea" && !seaZone) return { x: point[0], y: point[1] + 36 };
+      if (domain === "sea" && !seaZone) {
+        const adjacent=state.board.neighbours[id].find(k=>state.board.kind[k]==="sea");
+        if(adjacent){
+          const dest=state.board.points[adjacent];
+          return {x:point[0]*.4+dest[0]*.6,y:point[1]*.4+dest[1]*.6};
+        }
+        return g.FLMap.point(id,"sea")||{x:point[0],y:point[1]+36};
+      }
       return { x: point[0], y: point[1] };
     }
     const kind = domain === "sea" ? "sea" : domain === "air" ? "air" : "land";
@@ -170,6 +178,42 @@
     gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
   }
 
+  function formation(ctx,pieces,high) {
+    if(!boot(null)) return false;
+    canvas.width=1280;canvas.height=300;
+    gl.viewport(0,0,1280,300);
+    gl.clearColor(0,0,0,0);
+    gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    for(const p of pieces.sort((a,b)=>a.y-b.y)){
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      drawMesh(p.id,p.x/320-1,1-p.y/75,p.w/555,high?1.08:.43,
+        (p.right?Math.PI:0)+(high?.48:-.29),p.right?[.18,.51,.74]:[.96,.24,.09],0,1,1);
+    }
+    ctx.drawImage(canvas,0,0,640,150);
+    return true;
+  }
+  if(battle) return formation;
+
+  let coastMask;
+  function dry(x,y){
+    if(!g.Path2D) return false;
+    if(!coastMask){
+      const c=document.createElement("canvas");
+      c.width=3600;c.height=2800;
+      const ctx=c.getContext("2d");
+      for(const p of geoApi().places) ctx.fill(new Path2D(p.d),"evenodd");
+      const rgba=ctx.getImageData(0,0,c.width,c.height).data;
+      coastMask=new Uint8Array(c.width*c.height);
+      for(let i=0;i<coastMask.length;i++) coastMask[i]=rgba[i*4+3];
+    }
+    return coastMask[Math.floor(y)*3600+((Math.floor(x)%3600+3600)%3600)]>100;
+  }
+  function symbol(id){
+    const top={carrier:"M3 3H35V10H3Z M7 6H30",transport:"M5 10V4H12V10M15 10V6H21V10M24 10V6H30V10",
+      submarine:"M16 11V6H21V11M19 6V3H22",galleon:"M18 1V10L6 9Z M21 1V10L31 9Z",
+      battleship:"M7 10V7H12V10M15 10V3H21V10M25 10V7H31V10M29 7H37"};
+    return '<svg viewBox="0 0 38 20" width="100%" aria-hidden="true"><path d="M2 11H36L31 16H7Z" fill="currentColor"/><path d="'+(top[id]||(["frigate","ship-of-the-line"].includes(id)?top.galleon:"M12 10V6H23V10M17 6V2M24 9H33"))+'" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>';
+  }
   function appearances(report, many) {
     if (!report || report.status === "unknown") return [];
     const catalogue = unitsApi().byId;
@@ -196,7 +240,7 @@
     const slot = svg.parentNode;
     if (!slot) return;
     const gpu=boot(slot);
-    const flags=[];
+    const flags=[],wakes=[];
     const links=[];
     const width = Math.max(1, slot.clientWidth);
     const height = Math.max(1, slot.clientHeight);
@@ -240,10 +284,11 @@
         const score=([dx,dy])=>dx*(point.x-awayFrom.x)+dy*(point.y-awayFrom.y);
         offsets.splice(1,4,...offsets.slice(1,5).sort((a,b)=>score(b)-score(a)));
       }
-      for(let i=0;i<=24;i++) {
-        const [dx,dy]=offsets[i] || [2.1*Math.cos(i*.393),2.1*Math.sin(i*.393)];
+      for(let i=0;i<=64;i++) {
+        const [dx,dy]=offsets[i] || [(1.1+i*.063)*Math.cos(i*2.4),(1.1+i*.063)*Math.sin(i*2.4)];
         const x=point.x+dx*w*1.05, y=point.y+dy*h*1.05;
-        if (i<24 && occupied.some(b=>Math.abs(x-b.x)<(w+b.w)*.49 && Math.abs(y-b.y)<(h+b.h)*.49)) continue;
+        if(i<64 && awayFrom && [-.32,0,.32].some(k=>dry((x+k*w+rect.left-matrix.e)/matrix.a,(y+rect.top-matrix.f)/matrix.d))) continue;
+        if (i<64 && occupied.some(b=>Math.abs(x-b.x)<(w+b.w)*.49 && Math.abs(y-b.y)<(h+b.h)*.49)) continue;
         if (i && !motionOnly) links.push({x:point.x,y:point.y,dx:x-point.x,dy:y-point.y});
         occupied.push({x,y,w,h});
         return {x,y};
@@ -307,12 +352,15 @@
         const raised=air ? .13 : sea ? .15 : .30;
         const yaw=air ? -.51 : sea ? -.27 : .32;
         const angle=air ? Math.max(tilt,1.01) : sea ? Math.max(tilt,.55) : tilt;
-        if (!gpu) {
+        if(sea && (!gpu||!ui.display.hd)){
+          flags.push({...centerAt,icon:group.id,w:Math.min(w*.86,52),text:symbol(group.id),color:color.map(c=>Math.round(c*255)).join(",")});
+        } else if (!gpu) {
           const name=unitsApi().byId[group.id]?.name || (group.id==="base" ? "Base" : "?");
           flags.push({...centerAt,text:name.slice(0,3),color:color.map(c=>Math.round(c*255)).join(",")});
         } else layout(group.shown).forEach(function (at) {
           const x=centerAt.x+at.col*w*.65;
           const y=centerAt.y+at.row*h*.54+modelPx*raised;
+          if(sea && !motionOnly) wakes.push({x,y:y-modelPx*.07,w:modelPx*(manyWide?1.3:1.84)});
           drawMesh(group.id,x*2/width-1,1-y*2/height,scale*size*(manyWide ? .69 : 1),angle,yaw,color,
             picked ? .78 : selected===id || highlight===group.id ? .29 : 0,
             territory.damaged ? .85 : 1,group.ghost ? .45 : 1);
@@ -324,7 +372,7 @@
         if (picked) text=picked+"✓";
         if (group.id==="base") text="Base";
         if (troop) text=(group.id==="tercio"?"Ter":"Inf")+" "+text;
-        if (reveal && (troop || group.count>group.shown || picked || group.id==="base" || info && info.free && info.free<info.total)) {
+        if (reveal && (troop || (sea && !ui.display.hd && group.count>1) || group.count>group.shown || picked || group.id==="base" || info && info.free && info.free<info.total)) {
           tags.push({x:centerAt.x+w*.31,y:centerAt.y-h*.17,text,troop});
         }
         const spec=unitsApi().byId[group.id];
@@ -405,7 +453,8 @@
       slot.insertBefore(underlay,canvas);
     }
     underlay.innerHTML=links.map(l=>'<i style="left:'+l.x+'px;top:'+l.y+'px;width:'+Math.hypot(l.dx,l.dy)+'px;transform:rotate('+Math.atan2(l.dy,l.dx)+'rad)"></i>').join("")+
-      flags.map(f=>'<b style="left:'+f.x+'px;top:'+f.y+'px;border-color:rgb('+f.color+')">'+f.text+'</b>').join("");
+      wakes.map(f=>'<em class="hull-wash" style="left:'+f.x+'px;top:'+f.y+'px;width:'+f.w+'px"></em>').join("")+
+      flags.map(f=>'<b '+(f.icon?'data-ship="'+f.icon+'" ':'')+'style="'+(f.w?'width:'+f.w+'px;':'')+'left:'+f.x+'px;top:'+f.y+'px;border-color:rgb('+f.color+')">'+f.text+'</b>').join("");
     paintTags(slot, tags);
     paintHandles(slot, handles);
   }
@@ -452,5 +501,7 @@
     }).join("");
   }
 
-  g.FLPieces = { sync: sync };
+  return sync;
+  }
+  g.FLPieces = {sync:renderer(),formation:renderer(true)};
 })(typeof globalThis !== "undefined" ? globalThis : this);

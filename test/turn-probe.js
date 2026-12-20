@@ -35,7 +35,8 @@ function click(act,country){
 }
 const assert=require("node:assert/strict");
 if(process.argv.includes("--replay")) {
- click("start");
+ handlers.change({target:{dataset:{field:"random-start"},checked:false}});
+click("start");
  const s=context.FAULTLINES.read();
  s.order=["britain","germany","france"];
  s.territories.germany.units={infantry:6};
@@ -74,7 +75,8 @@ for(const [eraId,era] of Object.entries(context.FLEras.ERAS)){
  handlers.click({target});
  handlers.change({target:{dataset:{field:"player"},value:country}});
  for(const c of era.countries.filter(c=>c.seat!==false && c.id!==country))handlers.change({target:{dataset:{field:"control",country:c.id},value:"human"}});
- click("start");const s=context.FAULTLINES.read();
+ handlers.change({target:{dataset:{field:"random-start"},checked:false}});
+click("start");const s=context.FAULTLINES.read();
  const start=s.activeCountryId;
  if(s.awaitingSeat) click("take-seat",start);
  click("full-auto");
@@ -88,6 +90,7 @@ for(const [eraId,era] of Object.entries(context.FLEras.ERAS)){
 } else {
 const full=process.argv.includes("--full");
 if(full) handlers.change({target:{dataset:{field:"control",country:"france"},value:"human"}});
+handlers.change({target:{dataset:{field:"random-start"},checked:false}});
 click("start");
 const s=context.FAULTLINES.read();
 if(full){

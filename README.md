@@ -1,8 +1,20 @@
 # FAULTLINES
 
-A browser grand-strategy board game. Choose from eight timeline campaigns or the standalone Gettysburg battle. The first edition is local: you, hotseat humans, and AI countries at one machine.
+A browser grand-strategy board game. Choose from eight timeline campaigns or nine standalone battles. The first edition is local: you, hotseat humans, and AI countries at one machine.
 
 There are no runtime dependencies. The rules live in plain JavaScript and do not import a game framework. Forces are original low-poly models drawn with WebGL on the flat map. Three.js is not used.
+
+## v84 naval edition
+
+Choose **Battles** to play Gettysburg or eight naval encounters. **Pacific campaign** selects Coral Sea. After each outcome choose the next battle to continue through Midway, Eastern Solomons, Philippine Sea and Leyte Gulf. You can also start at any of those engagements. The game carries your side and chronicle forward. Each scenario resets fleet strengths. **Save** downloads a battle file and **Load file** restores it without using the campaign autosave slot.
+
+The eight fleet battles model a contest for the central sea zone. A day is a tactical round for both sides. Check the briefing for the objective and a link to the historical background. Positions, durations, victory conditions and unit counts are abstractions. Carriers represent their air groups. A transport is a support vessel. These short scenarios do not simulate separate launches or beach landings. Add further scenarios to the operations list in js/scenarios.js and link successors there.
+
+In **Players**, give several hotseat countries the same name to group their separate turns. New games shuffle seats by default. Under **Settings**, switch off random starting order to start as your chosen country. The territory list starts at the capital and visits nearby holdings in sequence. **Next** centres the next holding without spending resources or ending the phase.
+
+The political map uses ship symbols in standard mode. **HD** enables waterline ship models with WebGL, animated water and a 3.1 second lift followed by the active holdings. Reduced motion skips the transition. Turning HD off flattens the board immediately. Use the battle landscape controls for an overhead or side view. WebGL unavailable browsers use painted miniatures.
+
+Run `npm test` for rules and rendering checks. Build an offline copy with `node tools/standalone.js Faultlines-v84.html`.
 
 ## v80 playtest
 

@@ -364,7 +364,7 @@
         if (!board.points[id]) return;
         const at = board.points[id];
         if (board.kind && board.kind[id] === "sea") {
-          land += '<g class="territory sea-zone fine" data-id="' + id + '"><ellipse cx="' + at[0] + '" cy="' + at[1] + '" rx="78" ry="46"><title>' + esc(board.names[id]) + ". Schematic sea zone at a real coordinate, not a surveyed boundary.</title></ellipse></g>";
+          land += '<g class="territory sea-zone fine" data-id="' + id + '"><ellipse cx="' + at[0] + '" cy="' + at[1] + '" rx="'+(board.marks?.[id]||78)+'" ry="'+(board.marks?.[id]*.65||46)+'"><title>' + esc(board.names[id]) + ". Schematic sea zone at a real coordinate, not a surveyed boundary.</title></ellipse></g>";
           return;
         }
         if (board.fine && board.fine[id] && board.marks && board.marks[id] && !(groups[id] && groups[id].length)) {
@@ -924,7 +924,8 @@
     const rows=Object.values(state.territories).filter(t=>t.ownerId===active?.id)
       .sort((a,b)=>Number(b.id===active.capital)-Number(a.id===active.capital)||a.name.localeCompare(b.name));
     const reserves=Object.entries(state.purchased?.[active?.id]||{}).filter(([,n])=>n>0);
-    const holdings=rows.map((t,i)=>{
+    const holdings=rules.itinerary(state,rows.map(t=>t.id),active?.capital).map((id,i)=>{
+      const t=state.territories[id];
       const legal=(type,params={})=>rules.legalAction(state,{type,countryId:active.id,territoryId:t.id,...params}).ok;
       const options=[];
       const staged=own && (state.orderQueue||[]).filter(a=>a.fromId===t.id || a.territoryId===t.id).length;
@@ -971,7 +972,10 @@
       '<b>'+t.n+'</b><span><strong>'+esc(t.name)+'</strong><small>'+esc(t.hint)+'</small></span>'+
       '<span class="holding-flags">'+(t.capital?'Capital':'')+(t.front?'<em>Front</em>':'')+(t.cut?'<em>Cut off</em>':'')+'</span></button>';
     const heading='<span>'+esc(title)+' · '+holdings.length+'</span><small>'+esc(count)+'</small>';
-    const body='<div class="holding-list">'+holdings.map(item).join("")+'</div>';
+    const index=holdings.findIndex(t=>t.id===ui.selectedId);
+    const next=holdings[(index+1)%holdings.length];
+    const step=own && holdings.length>1?'<button class="btn route-next" data-act="locate-holding" data-id="'+esc(next.id)+'">Next · '+next.n+'/'+holdings.length+' · '+esc(next.name)+' →</button>':"";
+    const body=step+'<div class="holding-list">'+holdings.map(item).join("")+'</div>';
     if(expanded) return '<section class="modal territory-sheet" role="dialog" aria-label="Territories"><div class="ink-head"><h2>'+esc(active.name)+'</h2><button class="btn primary" data-act="close-modal">Done</button></div><div class="holding-head">'+heading+'</div><p>'+(own?"Select a territory to open its orders on the Player board.":"Select a territory to locate it on the map.")+'</p>'+body+'</section>';
     return '<section class="command-list"><div class="holding-head">'+heading+'</div>'+body+
       (own?'<p>'+esc(guide[phase])+'</p>':'')+'</section>';
@@ -997,7 +1001,7 @@
   // Keep the base map as the hit surface. Animate only the raised faces,
   // retaining progress when a redraw or a fast AI handover interrupts a lift.
   const reliefState=new WeakMap();
-  function turnRelief(svg,enabled,ink) {
+  function turnRelief(svg,enabled,ink,turn=true,route=[]) {
     const layer=svg.querySelector(".turn-relief");
     if(!layer) return;
     let motion=reliefState.get(svg);
@@ -1007,6 +1011,8 @@
     }
     if(motion.frame) cancelAnimationFrame(motion.frame);
     if(!enabled) {
+      motion.start=null;
+      svg.style.removeProperty("--uplift");
       motion.faces.clear();
       layer.replaceChildren();
       ink?.style.removeProperty("transform");
@@ -1014,7 +1020,9 @@
     }
     const now=performance.now();
     const instant=window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    const active=new Set(svg.querySelectorAll("#land .commanded:not(.sea-zone)"));
+    motion.start ??= now;
+    const summit=motion.start+3100;
+    const active=new Set(turn?svg.querySelectorAll("#land .commanded:not(.sea-zone)"):[]);
     const ns="http://www.w3.org/2000/svg";
     for(const node of active) {
       if(motion.faces.has(node)) continue;
@@ -1031,12 +1039,14 @@
     }
     for(const [node,f] of motion.faces) {
       const target=Number(active.has(node));
-      if(f.target!==target) Object.assign(f,{target,from:f.value,start:now});
+      if(f.target!==target) Object.assign(f,{target,from:f.value,start:Math.max(now,summit)+(target?Math.max(0,route.indexOf(node.dataset?.id))*Math.min(300,1400/Math.max(1,route.length-1)):0)});
     }
     function tick(time) {
       motion.frame=0;
       if(!svg.isConnected) return;
-      let moving=false,selectedHeight=0;
+      const progress=instant?1:Math.max(0,Math.min(1,(time-motion.start)/3100));
+      svg.style.setProperty("--uplift",String(progress*progress*(3-2*progress)));
+      let moving=progress<1,selectedHeight=0;
       for(const [node,f] of motion.faces) {
         const t=instant?1:Math.max(0,Math.min(1,(time-f.start)/720));
         f.value=f.from+(f.target-f.from)*t*t*(3-2*t);
@@ -1050,7 +1060,8 @@
         f.group.style.setProperty("--rise",height.toFixed(3));
         if(node.classList.contains("selected")) selectedHeight=height;
       }
-      if(ink) ink.style.transform="translateY(calc(var(--lift) * -"+selectedHeight.toFixed(3)+"))";
+      if(ink) ink.style.transform=svg.querySelector("#land .sea-zone.selected")?"none":
+          "translateY(calc(var(--lift) * (-1 * var(--uplift) - "+selectedHeight.toFixed(3)+")))";
       if(moving) motion.frame=requestAnimationFrame(tick);
     }
     tick(now);
@@ -1060,6 +1071,7 @@
     if (!svg || !state) return;
     const anime = svg.getAttribute("data-presentation") === "anime";
     const selected = ui.selectedId && state.territories[ui.selectedId] ? ui.selectedId : null;
+    const focus=ui.inspectOpen && state.territories[ui.inspectTheatreId]?ui.inspectTheatreId:selected;
     const board = selected && rules.destinations ? rules.destinations(state, selected) : { legal: [] };
     const moves = {};
     const attacks = {};
@@ -1154,7 +1166,7 @@
       node.classList.toggle("commanded",territory.ownerId===activeCountry?.id);
       node.classList.toggle("involved",involved.has(id));
       node.classList.toggle("front-target", id === state.engagement?.toId || id===state.front?.toId);
-      node.classList.toggle("selected", id === selected);
+      node.classList.toggle("selected", id === focus);
       node.classList.toggle("interest", !!bright[id] && id !== selected);
       node.classList.toggle("quiet", !bright[id]);
       node.classList.toggle("touch-choice", !!ui.touchOrders?.[id]);
@@ -1173,22 +1185,30 @@
       title.textContent = cell.caption + ". " + cell.detail;
     });
     const ink=svg.querySelector(".selection-ink");
-    if(ink && ink.dataset.focus!==(selected||"")) {
-      ink.dataset.focus=selected||"";
+    if(ink && ink.dataset.focus!==(focus||"")) {
+      ink.dataset.focus=focus||"";
       ink.replaceChildren();
-      if(selected) svg.querySelectorAll(".territory.selected path,.territory.selected ellipse").forEach((shape,i)=>{
-        shape.setAttribute("vector-effect","non-scaling-stroke");if(!shape.id) shape.id="edge-"+selected+"-"+i;
+      if(focus) {
+        const ns="http://www.w3.org/2000/svg";
+        const paths=[];
+        for(const p of geo.places) if(placeId(p,state.board)===focus) {
+          if(!p.outline) paths.push(p.d);
+          else for(const [other,d] of p.outline) if(other<0||placeId(geo.places[other],state.board)!==focus) paths.push(d);
+        }
+        const zone=svg.querySelector("#land .territory.selected ellipse");
         for(const kind of ["outer","inner"]){
-          const line=document.createElementNS("http://www.w3.org/2000/svg","use");
-          line.setAttribute("href","#"+shape.id);
+          const line=zone?zone.cloneNode(false):document.createElementNS(ns,"path");
+          if(!zone) line.setAttribute("d",paths.join(""));
+          line.setAttribute("vector-effect","non-scaling-stroke");
           line.setAttribute("class",kind);
           ink.appendChild(line);
         }
-      });
+      }
     }
-    turnRelief(svg,ui.display?.hd && state.mode==="turn" && (!state.winner || state.winner.continued),ink);
+    const route=commandReport(state,ui).holdings;
+    turnRelief(svg,ui.display?.hd,ink,state.mode==="turn" && (!state.winner || state.winner.continued),route.map(t=>t.id));
     const pins=svg.querySelector(".turn-pins");
-    if(pins) pins.innerHTML=commandReport(state,ui).holdings.map(t=>{
+    if(pins) pins.innerHTML=route.map(t=>{
       const at=landPoint(t.id,state);
       if(!at) return "";
       return '<g class="command-pin'+(t.id===selected?" picked":"")+'" data-pin data-x="'+at.x+'" data-y="'+at.y+'"><path d="M0 0L-29 25"/><circle cx="-32" cy="28" r="9"/><text x="-32" y="31.5" text-anchor="middle">'+t.n+'</text></g>';
@@ -1378,7 +1398,7 @@
   function landscape(state,item,ui) {
     const terrain=rules.battleTerrain(state,item.toId);
     const restriction=["ridge","woods","strait"].includes(terrain.key);
-    return '<section class="landscape"><button data-act="landscape" aria-expanded="'+(!ui.hideTerrain)+'">'+
+    return '<section class="landscape">'+(ui.hideTerrain?"":'<button class="view-angle" data-act="angle">'+(ui.highAngle?'Side view':'Overhead')+'</button>')+'<button data-act="landscape" aria-expanded="'+(!ui.hideTerrain)+'">'+
       '<b>'+terrain.name+'</b><span>'+(ui.hideTerrain?'Show terrain':'Hide terrain')+'</span></button>'+
       (ui.hideTerrain?"":'<canvas width="1280" height="300" aria-label="'+esc(terrain.name+" · "+state.territories[item.toId].name)+'"></canvas>')+
       (item.status==="done"||item.attackersLeft?"":'<p>'+terrain.order+' · '+(terrain.side==="attacker"?"Attacker":"Defender")+
@@ -3104,7 +3124,7 @@
       '<input data-field="table-name" data-country="'+c.id+'" maxlength="22" autocomplete="off" placeholder="Player name" value="'+esc(setup.tableNames?.[c.id])+'"></label>'+
       (c.id===host ? '<small>Host</small>' : '<button class="btn" data-act="drop-seat" data-country="'+c.id+'" aria-label="Remove '+esc(c.name)+'">Remove</button>')+'</div>').join("");
     return '<section class="friends-panel"><header><strong>Friends at the table</strong><small>'+seated.length+' seated · One device</small></header>'+
-      '<div class="guest-list">'+rows+'</div><div class="guest-actions">'+
+      '<p>Give several countries the same player name to take their turns together, one country at a time.</p><div class="guest-list">'+rows+'</div><div class="guest-actions">'+
       (others.length ? '<select data-field="add-seat" aria-label="Add a friend"><option value="">+ Add a friend’s country</option>'+
       others.map(c=>'<option value="'+c.id+'">'+esc(c.name)+'</option>').join("")+'</select>' : '')+
       (seated.length>1 ? '<label><input type="checkbox" data-field="pass-table" '+(setup.passTable!==false?'checked':'')+'> Wait for each player before starting their turn</label>' : '')+
@@ -3298,13 +3318,13 @@
     }).join("") + "</ol>" : "";
     let winner = "";
     if (state.winner && !state.winner.continued) {
-      winner = state.winner.conceded ? card("Campaign conceded","<p>"+esc(state.winner.reason)+"</p>") : card("Victory", "<p>" + esc(state.winner.reason) + '</p><div class="row-actions"><button class="btn primary" data-act="continue">Continue this era</button>' + (state.nextEraId ? '<button class="btn" data-act="ask-next">Start next era</button>' : "") + "</div>");
+      winner = state.winner.conceded ? card("Campaign conceded","<p>"+esc(state.winner.reason)+"</p>") : card("Victory", "<p>" + esc(state.winner.reason) + '</p><div class="row-actions"><button class="btn primary" data-act="continue">Continue this era</button>' + (state.nextEraId ? '<button class="btn" data-act="ask-next">'+(state.battleDay?'Next · '+esc(eras.ERAS[state.nextEraId].name):'Start next era')+'</button>' : "") + "</div>");
     }
     const hotseat = !state.settings.passTable && actor && state.seats.playerCountryId && actor.id !== state.seats.playerCountryId
       ? '<p class="notice">Hotseat. Pass this machine to ' + esc(actor.name) + ".</p>" : "";
 
     const html =
-      '<header class="topbar"><div class="brand">' + mark() + '<div class="brand-copy"><h1>FAULTLINES</h1><p>' + (state.practice ? "Practice · Autosave off" : anime ? "2D anime board" : state.presentation === "admiralty" ? "Admiralty" : "Strategy board") + "</p></div></div>" +
+      '<header class="topbar"><div class="brand">' + mark() + '<div class="brand-copy"><h1>FAULTLINES</h1><p>' + (state.practice ? "Practice · Autosave off" : state.battleDay ? "Battle · File saves" : anime ? "2D anime board" : state.presentation === "admiralty" ? "Admiralty" : "Strategy board") + "</p></div></div>" +
       tabs + clockPanel(state,ui) +
       '<button type="button" class="btn-quiet" id="game-menu-toggle" data-act="game-menu" aria-expanded="false" aria-controls="game-tools">Menu</button>' +
       '<div class="top-actions utility" id="game-tools" role="group" aria-label="Game controls">' +
@@ -3341,7 +3361,7 @@
         (state.year >= state.endYear ? '<p class="notice">The marked horizon is ' + state.endYear + ". The scenario does not change by itself.</p>" : "") +
         (state.legacyNote ? "<p>" + esc(state.legacyNote) + "</p>" : "") +
         (state.chronicle.length ? "<p class=\"faint\">Chronicle entries: " + state.chronicle.length + ".</p>" : "") +
-        (state.nextEraId ? '<button class="btn" data-act="ask-next">Start next era</button>' : (state.eraId === "2045" ? '<p class="faint">The Lattice War is the last scenario in this edition.</p>' : '<p class="faint">This start does not chain into a later scenario.</p>')) +
+        (state.nextEraId ? '<button class="btn" data-act="ask-next">'+(state.battleDay?'Next · '+esc(eras.ERAS[state.nextEraId].name):'Start next era')+'</button>' : (state.eraId === "2045" ? '<p class="faint">The Lattice War is the last scenario in this edition.</p>' : '<p class="faint">This start does not chain into a later scenario.</p>')) +
         '<p class="faint">Next era resets forces, ownership, allegiance, industry, and the year. It keeps the chronicle, seat, mode, presentation, and AI settings.</p>') +
       "</details></aside></div>" +
       modal(ui,state);
@@ -3353,12 +3373,12 @@
   }
 
   function setup(ui) {
-    const setupState = ui.setup;
+    const setupState = eras.ERAS[ui.setup.eraId].battleDays?{...ui.setup,mode:"turn"}:ui.setup;
     const era = eras.ERAS[setupState.eraId];
     function eraButton(id) {
       const item = eras.ERAS[id];
       const featured = id === "1914" || id === "1939" ? " featured" : "";
-      const kind = item.kind === "battle" ? "Battle · " : "Timeline · ";
+      const kind = item.kind === "battle" ? item.battleDays+" days · " : "";
       return '<button class="era-card' + featured + (id === era.id ? " on" : "") + '" data-act="era" data-era="' + id + '"><h2>' + esc(item.name) + '</h2><p class="faint">' + kind + item.startYear + (item.endYear && item.endYear !== item.startYear ? "–" + item.endYear : "") + "</p></button>";
     }
     const timelineIds = Object.keys(eras.ERAS).filter(function (id) { return eras.ERAS[id].kind !== "battle"; }).sort(function (a, b) {
@@ -3369,8 +3389,12 @@
       return eras.ERAS[a].startYear - eras.ERAS[b].startYear;
     });
     const battleIds = Object.keys(eras.ERAS).filter(function (id) { return eras.ERAS[id].kind === "battle"; });
-    const eraCards = '<div class="briefing"><div><small>Campaign briefing · ' + era.startYear + '</small><h2>' + esc(era.name) + '</h2></div><p>' + esc(era.political) + '</p></div><h3>Timeline campaigns</h3><div class="era-grid">' + timelineIds.map(eraButton).join("") + "</div>" +
-      '<h3>Standalone battles</h3><div class="era-grid">' + battleIds.map(eraButton).join("") + "</div>" +
+    const battle=!!era.battleDays;
+    const tab=setupState.tab||(battle?"battles":"campaigns");
+    const nav=[["campaigns","Campaigns"],["battles","Battles"],["seats","Players"],["options","Settings"]]
+      .map(([id,label])=>'<button class="btn" data-act="setup-tab" data-value="'+id+'" aria-pressed="'+(tab===id)+'">'+label+'</button>').join("");
+    const eraCards='<div class="era-grid">'+(battle?battleIds:timelineIds).map(eraButton).join("")+'</div>';
+    const library=
       ((eras.LIBRARY || []).length ? '<details class="library-list"><summary>Scenario library</summary><div class="era-grid">' + eras.LIBRARY.map(function (item) {
         if (!item.playable) return '<p class="library-note"><strong>' + esc(item.name) + ".</strong> " + esc(item.blurb) + "</p>";
         return '<button class="era-card" data-act="library" data-era="' + item.eraId + '" data-year="' + item.startYear + '" data-season="' + item.startSeason + '"><h2>' + esc(item.name) + '</h2><p>' + esc(item.blurb) + "</p></button>";
@@ -3410,14 +3434,23 @@
     const seasonOptions = seasons.map(function (name, index) {
       return '<option value="' + index + '"' + (index === startSeason ? " selected" : "") + ">" + name + "</option>";
     }).join("");
-    return '<div class="setup"><header class="setup-bar"><div class="brand">' + mark() + "<div><h1>FAULTLINES</h1><p>v83 · Eight campaigns · One world table</p></div></div>" +
-      '<div class="row-actions setup-start"><button class="btn primary" data-act="start">Begin campaign</button>' + touchButton(ui) + colourButton(ui) + '<button class="btn-quiet" data-act="rules">Rules</button></div></header>' +
-      "<p class=\"lede\">Choose an era and a country, or try a battle before starting your campaign.</p>" +
-      '<div class="row-actions practice-entry"><button class="btn" data-act="practice">Try a Faultline</button><button class="btn" data-act="channel-practice">English Channel · 1588</button><span>Play both sides · Your saved campaign stays untouched.</span></div>' +
-      (ui.notice ? '<p class="notice">' + esc(ui.notice) + "</p>" : "") +
-      (ui.resumeOk ? '<p><button class="btn primary" data-act="resume">Resume saved campaign</button></p>' : "") +
-      (ui.resumeError ? '<p class="notice">' + esc(ui.resumeError) + "</p>" : "") +
-      card("Era", eraCards) +
+    const quick=era.countries.filter(c=>c.seat!==false).map(c=>'<option value="'+c.id+'"'+((setupState.role==="strategist"?setupState.strategistCountryId:setupState.playerCountryId)===c.id?' selected':'')+'>'+esc(c.name)+'</option>').join("");
+    const briefing='<section class="dispatch-brief"><small>'+era.startYear+' &nbsp; / &nbsp; '+(battle?era.battleDays+' tactical days':'Campaign')+'</small><h2>'+esc(era.name)+'</h2><p>'+esc(era.political)+'</p>'+
+      (era.terrain?'<small>Historical setting · Abstract fleets and objectives · <a target="_blank" rel="noopener" href="'+esc(era.sources[0])+'">History ↗</a></small>':'')+
+      (setupState.role==="spectator"?'<strong>Spectator</strong>':'<label class="field">'+(setupState.role==="strategist"?'Advise':'Command')+'<select data-field="'+(setupState.role==="strategist"?'strategist':'player')+'">'+quick+'</select></label>')+
+      '<button class="btn primary" data-act="start">'+(battle?'Begin battle':'Begin campaign')+'</button><small>'+(battle?'Campaign save protected · Save battles as files.':(setupState.mode==="turn"?(setupState.randomStart===false?'Player starts':'Random starting order'):'Timeline')+' · '+(ui.resumeOk?'Replaces browser save':'Autosave on'))+'</small></section>';
+    return '<div class="setup launch"><header class="setup-bar"><div class="brand">'+mark()+'<div><h1>FAULTLINES</h1><p>Eight campaigns · Nine battles</p></div></div>'+
+      (ui.resumeOk?'<button class="btn resume-beacon" data-act="resume">▶ &nbsp; Resume saved campaign</button>':'')+
+      '<div class="row-actions"><button class="btn-quiet" data-act="load-open">Load file</button><button class="btn-quiet" data-act="rules">Rules</button></div></header>'+
+      (ui.notice||ui.resumeError?'<p class="notice">'+esc(ui.notice||ui.resumeError)+'</p>':'')+
+      '<nav class="launch-nav">'+nav+'</nav><main class="launch-body"><section class="launch-list">'+
+      (tab==="campaigns"||tab==="battles"?
+        '<h3>'+(battle?'Standalone battles':'Choose a campaign')+'</h3>'+
+        (battle?'<button class="pacific" data-act="era" data-era="coral"><strong>Pacific campaign &nbsp; →</strong> Coral Sea to Leyte Gulf · 5 linked battles</button>':'')+
+        eraCards+'<div class="row-actions drills"><span>Practice both sides</span><button class="btn-quiet" data-act="practice">Try a Faultline</button><button class="btn-quiet" data-act="channel-practice">English Channel · 1588</button></div>':
+      tab==="options"?'<div class="row-actions">'+touchButton(ui)+colourButton(ui)+'</div>'+
+      '<label class="checks"><input type="checkbox" data-field="random-start"'+(setupState.randomStart!==false?' checked':'')+'> Random starting order</label>'+
+      (battle?"":(
       card("Start date", '<div class="date-row"><label class="field">Season<select data-field="start-season">' + seasonOptions + "</select></label>" +
         '<label class="field">Year<select data-field="start-year">' + yearOptions + "</select></label></div>" +
         '<p class="faint">The campaign opens on ' + seasons[startSeason] + " " + startYear + ", before the first order. The countries and politics stay those of " + esc(era.name) + ". The horizon is still " + endYear + ".</p>") +
@@ -3425,15 +3458,7 @@
         choice("mode", "turn", "Turn-based", "Countries act in order through six phases. A local-only timer can pass, execute staged orders, or hand the rest to AI.", setupState.mode === "turn") +
         choice("mode", "timeline", "Timeline", "AI acts on ticks while you watch. Pause to give orders. Speed is 1×, 2×, 4×, or 8×, separate from the play clock.", setupState.mode === "timeline") +
         "</div>") +
-      card("Seat", '<div class="choice-grid">' +
-        choice("role", "player", "Player", "Command a country. Other countries can be AI, a hotseat human, or dormant.", setupState.role === "player") +
-        choice("role", "strategist", "Strategist", "Recommend a profile. The AI rolls a die and may accept, adapt, or ignore it.", setupState.role === "strategist", !setupState.allowStrategists) +
-        choice("role", "spectator", "Spectator", "Watch the open board. You cannot change the campaign.", setupState.role === "spectator", !setupState.allowSpectators) +
-        "</div>" +
-        '<div class="checks"><label><input type="checkbox" data-field="allow-spectators"' + (setupState.allowSpectators ? " checked" : "") + "> Allow spectators</label>" +
-        '<label><input type="checkbox" data-field="allow-strategists"' + (setupState.allowStrategists ? " checked" : "") + "> Allow strategists</label></div>" +
-        (setupState.role === "strategist" ? '<label class="field">Advise<select data-field="strategist">' + strategistOptions + "</select></label><label class=\"field\">Recommendation<select data-field=\"strategist-profile\">" + profiles + "</select></label>" : "") +
-        friendsPanel(setupState,era) + '<div class="country-picks">' + countries + "</div>") +
+      library))+
       card("AI and clock",
         (Number(setupState.eraId)>=1914?'<label class="checks"><input type="checkbox" data-field="capital-guard"'+(setupState.capitalGuard!==false?" checked":"")+'> Capital garrisons · +1 infantry per country</label>':"")+
         '<label class="checks"><input type="checkbox" data-field="ai"' + (setupState.aiEnabled ? " checked" : "") + "> AI countries act</label>" +
@@ -3451,8 +3476,16 @@
         choice("presentation", "board", "Strategy board", "Classic felt, brass and counters.", setupState.presentation === "board") +
         choice("presentation","admiralty","Admiralty","Ivory charts and gilded miniatures.",setupState.presentation === "admiralty") +
         choice("presentation", "anime", "2D anime", "Same rules and state. Original portrait plates and diamond tokens.", setupState.presentation === "anime") +
-        "</div>") +
-      '<div class="row-actions"><button class="btn primary" data-act="start">Begin campaign</button><button class="btn-quiet" data-act="rules">Rules</button><button class="btn-quiet" data-act="online">Online rooms — not connected</button></div>' +
+        "</div>") :
+      card("Seat", '<div class="choice-grid">' +
+        choice("role", "player", "Player", "Command a country. Other countries can be AI, a hotseat human, or dormant.", setupState.role === "player") +
+        choice("role", "strategist", "Strategist", "Recommend a profile. The AI rolls a die and may accept, adapt, or ignore it.", setupState.role === "strategist", !setupState.allowStrategists) +
+        choice("role", "spectator", "Spectator", "Watch the open board. You cannot change the campaign.", setupState.role === "spectator", !setupState.allowSpectators) +
+        "</div>" +
+        '<div class="checks"><label><input type="checkbox" data-field="allow-spectators"' + (setupState.allowSpectators ? " checked" : "") + "> Allow spectators</label>" +
+        '<label><input type="checkbox" data-field="allow-strategists"' + (setupState.allowStrategists ? " checked" : "") + "> Allow strategists</label></div>" +
+        (setupState.role === "strategist" ? '<label class="field">Advise<select data-field="strategist">' + strategistOptions + "</select></label><label class=\"field\">Recommendation<select data-field=\"strategist-profile\">" + profiles + "</select></label>" : "") +
+        friendsPanel(setupState,era) + '<div class="country-picks">' + countries + "</div>") )+'</section>'+briefing+'</main>'+
       modal(ui) + "</div>";
   }
 
@@ -3502,6 +3535,8 @@
         '<p><input id="file-load" type="file" accept="application/json,.json"></p>' +
         (ui.notice ? '<p class="notice">' + esc(ui.notice) + "</p>" : "") +
         '<button class="btn-quiet" data-act="close-modal">Close</button></div>';
+    } else if (ui.modal==="next" && state?.battleDay && state.nextEraId) {
+      inner='<div class="modal" role="dialog"><h2>Next battle · '+esc(eras.ERAS[state.nextEraId].name)+'</h2><p>Keep your side and battle history. Both fleets start the next engagement with fresh forces.</p><div class="row-actions"><button class="btn primary" data-act="confirm-next">Continue Pacific campaign</button><button class="btn-quiet" data-act="close-modal">Stay</button></div></div>';
     } else if (ui.modal === "next") {
       inner = '<div class="modal" role="dialog"><h2>Start the next era</h2><p>Forces, ownership, allegiance, relations, industry, and the year reset to the next scenario. The chronicle, seat, presentation, mode, and AI settings stay. A winning faction on territory leaves 1 influence to its heir.</p><div class="row-actions"><button class="btn primary" data-act="confirm-next">Start next era</button><button class="btn-quiet" data-act="close-modal">Stay</button></div></div>';
     } else if (ui.modal === "abandon") {

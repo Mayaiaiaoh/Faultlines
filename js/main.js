@@ -119,7 +119,7 @@
       ui.frameOnDraw="battle";
       draw();
       scheduleReplay();
-    },state.mode==="timeline"?Math.max(900,2400/state.timeline.speed):2200);
+    },state.mode==="timeline"?Math.max(900,3200/state.timeline.speed):3200);
   }
 
   function endReplay() {
@@ -220,7 +220,7 @@
     document.querySelectorAll(".stage details:not(.retreat-options)").forEach(function (el) {
       if (el.firstElementChild) folds.set(el.firstElementChild.textContent, el.open);
     });
-    return { side: side ? side.scrollTop : 0, log: log ? log.scrollTop : 0,
+    return { launch:document.querySelector(".launch-list")?.scrollTop||0,tab:document.querySelector(".launch-nav [aria-pressed=true]")?.dataset.value,side: side ? side.scrollTop : 0, log: log ? log.scrollTop : 0,
       board: board ? board.scrollTop : 0, context: board && board.dataset.context, folds: folds };
   }
 
@@ -235,6 +235,8 @@
       });
       if (board) board.scrollTop = saved.board;
     }
+    const launch=document.querySelector(".launch-list");
+    if(launch && saved.tab===ui.setup.tab) launch.scrollTop=saved.launch;
     if (side) side.scrollTop = saved.side;
     if (log) log.scrollTop = saved.log;
   }
@@ -766,7 +768,8 @@
     const spanX = maxX - minX;
     const spanY = maxY - minY;
     const marks = state && state.board && state.board.marks;
-    const tight = !!(marks && ids.length && spanX < 80 && spanY < 80 && ids.every(function (id) {
+    const naval=!!eras.ERAS[state.eraId].terrain;
+    const tight = naval || !!(marks && ids.length && spanX < 80 && spanY < 80 && ids.every(function (id) {
       return marks[id] && marks[id] < 8;
     }));
     const padX = tight ? Math.max(spanX * 0.85, 3) : Math.max(280, spanX * 0.35);
@@ -776,6 +779,14 @@
     let k = Math.min(view.w / bw, view.h / bh);
     const cap = tight ? 120 : (ids.length === 1 ? 2.35 : 2.05);
     k = Math.max(tight ? 8 : 1.15, Math.min(cap, k));
+    if(naval){
+      const radius=marks.prize;
+      k=Math.min(MAP_MAX,view.w/Math.max(spanX*1.52,radius*6),view.h/Math.max(spanY*1.8,radius*4));
+    } else if(ids.length===1 && !tight) {
+      const levels={"british-isles":10.5,england:11,ireland:14,germany:8,france:8,italy:7,balkans:7.8,japan:7,
+        russia:2.8,"north-america":3.1,subsahara:3.2,"north-africa":4,"latin-america":2.9,oceania:3.1,china:4.2};
+      k=levels[ids[0]]||5.8;
+    }
     const cx = (minX + maxX) / 2;
     const cy = (minY + maxY) / 2;
     return {
@@ -846,16 +857,16 @@
       arrived();
       return;
     }
-    const duration = Math.max(900, Math.min(1600, 780 + Math.hypot(dx, dy) * 0.35));
+    const duration = Math.max(1800, Math.min(3600, 1600 + Math.hypot(dx, dy) * 1.1));
     const started = performance.now();
     ui.cameraFlying = true;
     function tick(now) {
-      const t = Math.min(1, (now - started) / duration);
-      const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      const t = Math.max(0,Math.min(1, (now - started) / duration));
+      const e = t*t*(3-2*t);
       const at = focusToMap({
         x: from.x + dx * e,
         y: from.y + dy * e,
-        k: from.k + (to.k - from.k) * e
+        k: Math.exp(Math.log(from.k)*(1-e)+Math.log(to.k)*e)
       });
       ui.map.x = at.x;
       ui.map.y = at.y;
@@ -939,7 +950,7 @@
     }
     const item=state.engagement||ui.replay?.[0]||state.combat;
     const scene=board.querySelector(".landscape canvas");
-    if (scene) window.FLBattleScene.paint(scene,state,item,casting);
+    if (scene) window.FLBattleScene.paint(scene,state,item,casting,ui.highAngle);
     const rolls=item?.attackRolls?.length?item.attackRolls:item?.defenceRolls;
     const tray=board.querySelector(".dice-tray");
     const fresh=rolls?.length && rolls!==lastThrow && (lastThrow || !state.practice);
@@ -967,7 +978,7 @@
     const view = window.FLGeo.view;
     const scale = Math.min(frame.clientWidth / view.w,frame.clientHeight / view.h);
     if (!scale) return opening && showBattle();
-    const zoom = target.k > 8 ? target.k : 4.1;
+    const zoom = Math.max(4.1,target.k);
     const centerX = view.x + view.w/2, centerY = view.y + view.h/2;
     const board=document.getElementById("battle-overlay");
     let dx=0;
@@ -982,6 +993,7 @@
 
   function frameTurn() {
     if (!state) return;
+    if(eras.ERAS[state.eraId].terrain) return frameIds(state.board.frame);
     const ids = [];
     const country = state.countries[state.activeCountryId];
     if (country) {
@@ -1210,7 +1222,7 @@
   }
 
   function autosave() {
-    if (!state || state.practice) return;
+    if (!state || state.practice || state.battleDay) return;
     const result = rules.storage.save(state);
     if (!result.ok) ui.notice = result.reason;
     else {
@@ -1251,9 +1263,9 @@
     ui.modal = null;
     ui.notice = "";
     ui.hideSeq = 0;
-    const player = state.seats.playerCountryId && state.countries[state.seats.playerCountryId];
+    const player = state.countries[state.activeCountryId] || state.countries[state.seats.playerCountryId];
     ui.selectedId = player ? player.capital : state.countries[state.order[0]].capital;
-    ui.commandId = player ? player.id : null;
+    ui.commandId = state.seats.playerCountryId||null;
     ui.amount = 1;
     ui.cameraHeld = false;
     ui.map = { x: 0, y: 0, k: 1 };
@@ -1273,8 +1285,9 @@
       capitalGuard:setup.capitalGuard!==false,
       passTable:setup.passTable && Object.keys(setup.countryControl).some(id=>id!==setup.playerCountryId && setup.countryControl[id]==="human"),
       tableNames:setup.tableNames,
+      randomStart:setup.randomStart!==false,
       eraId: setup.eraId,
-      mode: setup.mode,
+      mode: eras.ERAS[setup.eraId].battleDays?"turn":setup.mode,
       role: setup.role,
       playerCountryId: setup.playerCountryId,
       strategistCountryId: setup.strategistCountryId,
@@ -1357,8 +1370,8 @@
       ui.frameOnDraw = id;
     } else if (actorId && ui.selectedId && state.territories[ui.selectedId] && state.territories[ui.selectedId].ownerId === actorId) {
       ui.destId = id;
-      ui.frameOnDraw = [ui.selectedId, id];
-    }
+      ui.frameOnDraw = id;
+    } else ui.frameOnDraw=id;
     ui.notice = "";
   }
 
@@ -1409,6 +1422,7 @@
     pumping = true;
     aiHandle = setTimeout(function step(){
       if (token !== session || !state || auto !== ui.fullAuto) return;
+      if(ui.cameraFlying && !reduced){aiHandle=setTimeout(step,120);return;}
       pumping = false;
       if (state.activeCountryId !== current.id || state.engagement || (state.winner && !state.winner.continued)) return;
       const id = current.id;
@@ -1451,16 +1465,16 @@
       ui.hideSeq=0;
       const moved = ["move","attack"].includes(action.type);
       if (moved && !ui.replay && !ui.cameraHeld && !state.engagement) ui.frameOnDraw=[action.fromId,action.toId];
-      const silent = action.type==="advancePhase" && !handoff && !state.winner && !state.engagement;
-      if (!silent) {autosave();draw();}
+      const phaseStep = action.type==="advancePhase" && !handoff && !state.winner && !state.engagement;
+      autosave();draw();
       if (ui.replay || state.engagement || state.winner && !state.winner.continued) return;
       pumping = true;
       aiHandle=setTimeout(()=>{
         if (token!==session) return;
         pumping=false;
         pumpAi();
-      },reduced || silent ? 0 : moved ? 1220 : handoff ? 90 : 165);
-    },auto && !auto.started ? 350 : 0);
+      },handoff ? 2800 : moved ? 2100 : phaseStep ? 780 : 1100);
+    },auto && !auto.started ? 850 : 220);
     if (auto) auto.started=true;
   }
 
@@ -1535,7 +1549,10 @@
 
   function setEra(id) {
     if (!eras.ERAS[id]) return;
+    if(eras.ERAS[ui.setup.eraId].battleDays) ui.setup.lastBattle=ui.setup.eraId;
+    else ui.setup.lastCampaign=ui.setup.eraId;
     ui.setup.eraId = id;
+    ui.setup.tab=eras.ERAS[id].battleDays?"battles":"campaigns";
     const era = eras.ERAS[id];
     const playable = era.countries.filter(function (country) { return country.seat !== false; });
     if (!playable.some(function (country) { return country.id === ui.setup.playerCountryId; })) {
@@ -1613,6 +1630,7 @@
       }
       if (territoryId && state && ui.screen === "game") {
         openInspect(territoryId);
+        ui.frameOnDraw=territoryId;
         draw();
         return;
       }
@@ -1651,6 +1669,7 @@
       return;
     }
     if (act==="skip-replay" && ui.replay) { endReplay();return; }
+    if(act==="angle"){ui.highAngle=!ui.highAngle;draw();return;}
     if (act==="landscape") {ui.hideTerrain=!ui.hideTerrain;draw();return;}
     if (act==="fold-battle") { ui.battleMini=!ui.battleMini;draw();return; }
     if (act==="size-battle") { ui.compactBattle=!ui.compactBattle;ui.boardBox=null;draw();return; }
@@ -1833,7 +1852,12 @@
       applyMapView();
       return;
     }
-    if (act === "era") setEra(node.dataset.era);
+    if(act==="setup-tab"){
+      const tab=node.dataset.value;
+      if(tab==="battles"&&!eras.ERAS[ui.setup.eraId].battleDays) setEra(ui.setup.lastBattle||"coral");
+      if(tab==="campaigns"&&eras.ERAS[ui.setup.eraId].battleDays) setEra(ui.setup.lastCampaign||"1914");
+      ui.setup.tab=tab;
+    } else if (act === "era") setEra(node.dataset.era);
     else if (act === "library") {
       setEra(node.dataset.era);
       if (node.dataset.year) ui.setup.startYear = Number(node.dataset.year);
@@ -1895,7 +1919,7 @@
       ui.modal = null;
       ui.notice = "";
     } else if (act === "save" && state) {
-      const stored = state.practice ? {ok:false,reason:"Practice copy downloaded. Your browser save is unchanged."} : rules.storage.save(state);
+      const stored = state.practice || state.battleDay ? {ok:false,reason:"Battle copy downloaded. Your browser save is unchanged."} : rules.storage.save(state);
       download(state);
       ui.notice = stored.ok ? "Saved in this browser, and a JSON copy was downloaded." : stored.reason;
     } else if (act === "select" && state) {
@@ -2340,7 +2364,8 @@
       }
       return;
     }
-    if (field === "player") ui.setup.playerCountryId = event.target.value;
+    if(field==="random-start") ui.setup.randomStart=event.target.checked;
+    else if (field === "player") ui.setup.playerCountryId = event.target.value;
     else if (field === "control") ui.setup.countryControl[event.target.dataset.country] = event.target.value;
     else if (field === "doctrine") {
       ui.setup.doctrines = ui.setup.doctrines || {};

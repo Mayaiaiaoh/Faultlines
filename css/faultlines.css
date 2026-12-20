@@ -1995,3 +1995,65 @@ body[data-palette=rustic] #app .shell .ring-selected {--ring:#fff}
 .turn-relief .base {filter:brightness(.44) saturate(.8)}
 .turn-relief .side {transform:translateY(calc(var(--lift) * var(--rise) * -.52));filter:brightness(.68)}
 .turn-relief .face {transform:translateY(calc(var(--lift) * var(--rise) * -1));filter:brightness(1.12)}
+
+/* Keep sea sectors at sea level. The bottom of the shelf is stationary. */
+body[data-hd=on] #world-camera :is(#land,.turn-relief) {transform:translateY(calc(-1 * var(--lift) * var(--uplift,0)))}
+body[data-hd=on] #land .sea-zone {transform:translateY(calc(var(--lift) * var(--uplift,0)))}
+body[data-hd=on] .coastal-shelf .rock {transform:translateY(calc(var(--lift) * var(--uplift,0)))}
+body[data-hd=on] .coastal-shelf .rim {transform:translateY(calc(var(--lift) * var(--uplift,0) * .55))}
+#app #world-map #land .territory.selected path {stroke:none!important}
+.route-next {width:100%;margin-bottom:6px}
+#app .setup.launch {max-width:1160px;padding:0 clamp(10px,2vw,28px) 18px;display:grid;grid-template-rows:auto auto minmax(0,1fr);height:100dvh;min-height:0;align-content:start}
+.launch .setup-bar {position:static;flex-wrap:wrap;gap:10px;padding:14px 0}
+.launch-nav,.drills {display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:12px 0}
+.launch-nav .btn {background:transparent;border-color:transparent}
+.launch-nav [aria-pressed=true],.launch-nav .btn:hover {border-color:var(--brass);color:var(--brass);background:#dbad5615}
+.launch-body {display:grid;grid-template-columns:minmax(0,1.6fr) minmax(285px,1fr);gap:20px;min-height:0;overflow:hidden}
+.launch-list,.dispatch-brief {min-width:0;overflow:auto;scrollbar-width:thin;scrollbar-gutter:stable;padding:3px 5px}
+.launch-list h3 {margin:2px 0 12px}
+.launch .era-grid {grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.launch .era-card {padding:11px 13px;min-height:62px}
+.launch .era-card h2 {font:600 17px var(--serif);margin:0 0 3px}
+.launch .era-card p,.drills {font-size:12px}
+.launch .dispatch-brief {align-self:start;max-height:100%;padding:clamp(14px,2.3vw,28px);border:1px solid #c7ae7355;border-top:3px solid var(--brass);background:radial-gradient(ellipse at top right,#849c9820,transparent 75%),#0002}
+.dispatch-brief h2 {font:normal clamp(24px,2.6vw,36px)/1.06 var(--serif);margin:10px 0}
+.dispatch-brief p {font-size:14px;line-height:1.5}
+.dispatch-brief small,.dispatch-brief a {color:var(--brass);font-size:12px}
+.dispatch-brief .field {margin:16px 0 4px}
+.dispatch-brief :is(select,button) {width:100%;min-height:42px}
+.dispatch-brief button {margin:12px 0 6px}
+.launch .pacific {display:block;width:100%;text-align:left;padding:11px;margin-bottom:8px;color:#e8f7fc;background:linear-gradient(110deg,#153042,#225867);border:1px solid #88cbd9aa;border-radius:6px;font-size:13px}
+.pacific strong {display:block;color:#ffdc9b}
+#app .launch .resume-beacon {position:relative;isolation:isolate;border:2px solid transparent;background:linear-gradient(#213832,#12221e) padding-box,linear-gradient(115deg,#bc8737 20%,#fffad2 40%,white 50%,#ffc356 60%,#b9883e 80%) border-box;background-size:100% 100%,300% 100%;box-shadow:0 0 16px #ffc85d55,inset 0 0 12px #efb14a33;color:#fff1b5;animation:beacon 3.4s linear infinite;font-weight:bold;padding:10px 20px}
+@keyframes beacon {from{background-position:0 0,100% 0}to{background-position:0 0,0 0}}
+@media(prefers-reduced-motion:reduce){#app .launch .resume-beacon {animation:none;background-position:0 0,50% 0}}
+.launch .choice-grid,.launch .choice-grid.two {grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr))}
+.launch .country-pick {grid-template-columns:auto minmax(0,1fr)}
+.launch .country-pick select {grid-column:2;max-width:100%}
+.launch:has(>.notice) {grid-template-rows:auto auto auto minmax(0,1fr)!important}
+@media(max-width:730px),(max-height:470px){
+ #app .setup.launch {height:auto;display:block}
+ .launch .setup-bar {padding:9px 0;justify-content:space-between}
+ .launch .brand h1 {font-size:17px}
+ .launch .brand p {font-size:10px}
+ .launch .brand {min-width:0}
+ .launch .resume-beacon {order:3;width:100%}
+ .launch-nav {display:grid;grid-template-columns:repeat(4,1fr);gap:2px}
+ .launch-nav .btn {padding:7px 2px;font-size:12px}
+ .launch-body {display:flex;flex-direction:column;gap:8px;overflow:visible}
+ .launch-list,.dispatch-brief {overflow:visible;width:100%;scrollbar-gutter:auto}
+ .launch-list:has(.era-grid) {max-height:38dvh;overflow:auto}
+ .launch .era-card {min-height:48px;padding:7px}
+ .launch .era-card h2 {font-size:14px}
+ .launch .dispatch-brief {padding:12px}
+ .dispatch-brief h2 {font-size:21px;margin:5px 0}
+ .dispatch-brief p {font-size:13px;margin:6px 0}
+ .dispatch-brief .field {margin:5px 0}
+}
+.piece-underlay b[data-ship] {padding:1px 2px;line-height:0;color:#fff8db;min-width:24px}
+.hull-wash {position:absolute;height:7px;border:1px solid #daffffaa;background:#b6edff42;box-shadow:0 0 5px #b7ebfd85;border-radius:50%;transform:translate(-50%,-50%) rotate(8deg)}
+.landscape .view-angle {float:right;width:85px;justify-content:center;background:#245669;color:white}
+.landscape .view-angle+button {width:calc(100% - 85px)}
+
+#map-slot .piece-underlay b[data-ship] svg{height:auto;display:block}
+#world-body .territory.selected path {stroke:none!important}

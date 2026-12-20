@@ -61,6 +61,7 @@ function click(act) {
   handlers.click({target});
 }
 context.matchMedia=query=>({matches:query.includes("max-width: 700px")});
+handlers.change({target:{dataset:{field:"random-start"},checked:false}});
 click("start");
 assert.match(app.innerHTML,/class="stage" data-view="map"/);
 assert.match(app.innerHTML,/data-panel="map" aria-pressed="true"/);

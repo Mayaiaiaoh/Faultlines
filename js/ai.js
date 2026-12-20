@@ -215,20 +215,30 @@
         if (phase === "noncombat" && option.kind !== "move") return;
         const defender = option.kind === "attack" ? state.countries[dest.ownerId] : null;
         const defence = defender ? defenceOf(state, dest) : 0;
-        const selection = option.kind === "attack"
+        const water=state.board?.kind?.[dest.id]==="sea";
+        const objective=water && state.battleDay && dest.id==="prize";
+        const selection = water ? Object.fromEntries(Object.entries(option.units).filter(([id])=>
+          units.byId[id].domain==="sea" && units.byId[id].attack>0)) : option.kind === "attack"
           ? attackSelection(state, territory, country, option.toId, profile, need, defence)
           : rules.draftSelection(state, territory.id, option.toId, territory.id === country.capital ? 2 : 1);
+        if(water) {
+          if(territory.id==="prize" && option.kind==="move") return;
+          if(territory.id===country.capital || territory.id==="prize" || option.kind==="move"){
+            const escort=Object.keys(selection).sort((a,b)=>units.byId[a].strength-units.byId[b].strength)[0];
+            if(escort && --selection[escort]===0) delete selection[escort];
+          }
+        }
         const amount = rules.unitStrength(selection);
         if (amount < 1) return;
-        if (option.kind === "attack" && landIn(selection) < 1) return;
+        if (!water && option.kind === "attack" && landIn(selection) < 1) return;
         if (option.kind === "move") {
           const gain = threat(state, dest.id) - threat(state, territory.id);
           const distant = option.cost > 1 && gain > 0 && dest.strategic >= 7;
-          if (gain < 2 && !distant) return;
+          if (gain < 2 && !distant && !objective) return;
           const action = { type: "move", countryId: countryId, fromId: territory.id, toId: dest.id, selection: selection };
           if (!rules.legalAction(state, action).ok) return;
           candidates.push({
-            score: gain * 4 + dest.strategic - option.cost,
+            score: objective ? 48 : gain * 4 + dest.strategic - option.cost,
             action: action,
             blurb: country.name + " moves " + amount + " strength along " + option.cost + " theatres from " + territory.name + " to " + dest.name + "."
           });
@@ -255,7 +265,10 @@
           return;
         }
         if (!rules.inSupply(state, territory.id)) return;
-        if (ratio + 0.001 < need) return;
+        if(objective) {
+          if(ratio<.45 && state.battleDay<load("./scenarios","FLEras").ERAS[state.eraId].battleDays) return;
+          attackScore=Math.max(60,attackScore+45);
+        } else if (ratio + 0.001 < need) return;
         const attack = { type: "attack", countryId: countryId, fromId: territory.id, toId: dest.id, selection: selection, autoResolve: true };
         if (!rules.legalAction(state, attack).ok) return;
         candidates.push({
