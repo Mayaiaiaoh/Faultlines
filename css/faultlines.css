@@ -1462,7 +1462,7 @@ body:is([data-palette^=rustic],[data-palette=vellum],[data-palette=treasure]) .c
 :is(body,#world-body,#network):is([data-palette^=rustic],[data-palette=vellum],[data-palette=treasure]) .sea-lane:not(.disrupted,.escorted) {stroke:#594026aa;stroke-dasharray:4 6}
 :is(body,#world-body,#network):is([data-palette^=rustic],[data-palette=vellum],[data-palette=treasure]) .t-label {font-family:Georgia,serif;fill:#392312;stroke:#f9e2b8}
 :is(body,#world-body,#network)[data-palette=cobalt] .graticule {stroke:#90d6ff77;stroke-dasharray:none}
-body[data-palette=noir] #piece-layer {filter:grayscale(.9) drop-shadow(1px 2px 1px #08182270)}
+body[data-palette=noir] #piece-layer {filter:drop-shadow(1px 2px 1px #08182270)}
 .turn-tools {display:flex;gap:4px;align-items:center;margin-left:auto;flex-shrink:0}
 .shell .turn-tools .clock-panel {cursor:pointer;margin:0;min-width:0;color:var(--brass);gap:5px;min-height:35px}
 .shell .turn-tools .clock-panel:enabled:hover {border-color:var(--brass);background:#e3bb6522}
@@ -2182,3 +2182,68 @@ body #app :is(.launch,.shell,.modal,.cq) button:is(.btn,.btn-quiet,.btn-danger,.
 .cq-map.magnified {touch-action:none;cursor:grab}
 .cq-map.dragging .cq-camera {transition:none}
 .cq-map.dragging {cursor:grabbing}
+
+/* Command table */
+#app {--command-art:url("../assets/command.webp")}
+.country-dot {display:inline-block;width:.88em;height:.88em;border:1px solid #fff7;border-radius:50%;margin-right:.52em;box-shadow:0 0 0 1px #0004}
+.edition .atlas-banner {height:clamp(96px,17vh,180px);margin:calc(-1 * clamp(14px,2.3vw,28px)) calc(-1 * clamp(14px,2.3vw,28px)) 18px;background:var(--command-art) 83% center/cover;border-bottom:1px solid #e7bb6f77}
+#app .edition .dispatch-brief {border-radius:16px;box-shadow:0 16px 44px #0003}
+#app .edition .brand h1 {font:600 clamp(22px,3vw,42px)/1.15 var(--serif);letter-spacing:.12em}
+#app .edition .era-card {border-radius:11px;padding:14px;transition:background .2s,border-color .2s}
+#app .edition .launch-nav {border-top:1px solid #af995f52;margin-bottom:6px}
+.cq-menu {background:radial-gradient(ellipse at 60% 0,#194146,transparent 75%),#07141b}
+.cq-hero {background:linear-gradient(90deg,#041117ce,transparent 65%),var(--command-art) center/cover;border:1px solid #b0945f88;border-radius:16px;box-shadow:0 16px 44px #0003;display:flex;flex-direction:column;justify-content:center;padding:clamp(16px,3vw,40px);height:clamp(175px,29vh,320px);margin-block:15px 23px}
+.cq-hero h1 {font:normal clamp(42px,6.6vw,88px)/1.04 var(--serif);letter-spacing:-.045em;margin:7px 0;color:#fff3d6;text-shadow:0 3px 20px #020d16}
+.cq-hero p {margin:0;color:white}
+.cq-hero small,.cq-brief>small:first-child {color:#f3cc87;letter-spacing:.18em}
+.cq-menu .cq-options {gap:clamp(14px,2.4vw,36px)}
+#app .cq-menu .cq-mode {grid-template-columns:32px 1fr;gap:1px 12px;padding:11px 15px;align-items:center}
+.cq-mode svg {width:26px;grid-row:span 2;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linejoin:round;stroke-linecap:round}
+#app .cq-menu .cq-mode.on {border-color:#8ce5c5;background:linear-gradient(105deg,#235449,#173137);box-shadow:inset 3px 0 #8ce5c5;color:#b6ffe4}
+.cq-menu .cq-brief {background:linear-gradient(140deg,#16333b,#0a1c24);border-color:#68877f77}
+.cq-lineup {display:flex;gap:7px 16px;flex-wrap:wrap;border-block:1px solid #ffffff1e;margin:13px 0;padding:12px 0}
+.cq-brief h2 {margin:6px 0}
+.cq-brief small:last-child {display:block;text-align:center;margin-top:10px;letter-spacing:.025em}
+#app .cq .resume-beacon {border:2px solid transparent;background:linear-gradient(#183732,#132924) padding-box,linear-gradient(115deg,#bf944e 20%,#fffbd5 48%,#ffcb72 60%,#b18242 80%) border-box;background-size:100% 100%,300% 100%;color:#ffdfa0;animation:beacon 3.4s linear infinite}
+.cq-phases {display:flex;gap:6px;font-size:12px;margin-bottom:12px;color:#afc2cd}
+.cq-phases span {padding-bottom:7px;border-bottom:2px solid #ffffff25;flex:auto}
+.cq-phases .now {color:#affce0;border-color:currentColor}
+#app .cq .cq-undo {font-size:13px;padding:7px 12px;color:#ffdfa1;margin-bottom:10px}
+.cq-call {padding:10px 14px;background:#fabe5812;border-left:3px solid #ffcc77;color:#ffe5b6;font-size:14px}
+.cq-controls {position:sticky;bottom:0;background:#102128;z-index:1;padding-bottom:6px}
+.cq-shelf,.cq-grid {display:none;pointer-events:none}
+.is-hd .cq-grid {display:block;stroke:#ccf8ff29;stroke-width:2;fill:none}
+.is-hd .cq-shelf {display:block;fill:#132532;stroke:#9bc8c877;stroke-width:5}
+.is-hd .cq-camera>g[data-cq] {transform:translateY(-24px);animation:cq-rise 3.15s ease-in-out;transition:translate .85s ease,opacity .3s}
+.is-hd .cq-camera>.cq-active {translate:0 -20px}
+.is-hd.is-rising .cq-camera>.cq-active {animation:cq-rise 3.15s ease-in-out,cq-lift .95s 3.15s ease both}
+@keyframes cq-rise {from{transform:translateY(0)}to{transform:translateY(-24px)}}
+@keyframes cq-lift {from{translate:0 0}to{translate:0 -20px}}
+@media(max-width:620px){
+ .cq-hero {background-position:0,55% center;background-image:linear-gradient(90deg,#041117e0,#04111715),var(--command-art)}
+ .cq-hero small,.cq-hero p {max-width:54%}
+ .cq-menu header small {display:none}
+}
+@media(prefers-reduced-motion:reduce){
+ .is-hd .cq-camera>g[data-cq],#app .cq .resume-beacon {animation:none!important;transition:none!important}
+}
+
+#app:has(>.edition) {background:radial-gradient(ellipse at 78% 15%,#20444b,transparent 60%),linear-gradient(135deg,#101f29,#09151b)}
+#app .edition {--control-bg:#192e38;--control-line:#384f57;--brass:#f2ce8c;--muted:#adc1c6;color:#eff5f5}
+#app .edition .setup-bar {background:transparent}
+#app .edition .brand h1 {color:#ffebc4}
+#app .edition .dispatch-brief {background:linear-gradient(155deg,#203944,#0e202a)}
+#app .edition .era-card p {color:#adc5cc}
+#app .edition .era-card.on {background:linear-gradient(110deg,#24514e,#17383c);border-color:#86d8c2}
+#app .edition .era-card.on p {color:#beebdb}
+#app .edition .dispatch-brief .field select {color:#ecf8f6;background:#12242c}
+@media(max-width:730px),(max-height:470px){
+ .edition .atlas-banner {margin:-12px -12px 12px;height:105px}
+ #app .edition .era-card {padding:9px}
+}
+@media(min-width:851px) and (max-height:780px){
+ .cq-menu {padding-block:12px}
+ .cq-hero {height:25vh;min-height:150px;margin-block:10px 16px}
+ .cq-hero h1 {font-size:clamp(46px,8vh,64px)}
+ .cq-menu .cq-brief {padding:15px}
+}

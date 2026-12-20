@@ -95,3 +95,28 @@ assert.equal(s.phase,"purchase");
 assert.equal(s.territories.germany.units.fighter,1);
 assert.equal(s.territories.germany.units.infantry,6);
 console.log("Terrain bonuses, garrisons, sea control, support, holds, saved handovers and pact aid passed");
+
+for(const [eraId,scenario] of Object.entries(require("../js/scenarios").ERAS)){
+  const seats=scenario.countries.filter(c=>c.id!=="open");
+  const state=r.startCampaign({eraId,mode:"turn",playerCountryId:seats[0].id});
+  const reversed={...state,order:state.order.slice().reverse()};
+  for(const palette of render.paletteNames){
+    const ui={display:{palette}};
+    const inks=seats.map(c=>render.countryInk(state,c,ui));
+    assert.equal(new Set(inks).size,seats.length,eraId+" "+palette);
+    assert.deepEqual(inks,seats.map(c=>render.countryInk(reversed,c,ui)));
+    const fills=new Map();
+    for(const [k,cell] of Object.entries(render.atlasData(state,ui))){
+      const owner=state.territories[k].ownerId;
+      if(!owner||owner==="open")continue;
+      if(fills.has(cell.fill))assert.equal(fills.get(cell.fill),owner,eraId+" "+palette);
+      fills.set(cell.fill,owner);
+    }
+  }
+}
+{
+  const state={eraId:"1914"},ui={display:{colours:{"1914/france":"#cc3152","1914/germany":"#cc3152"}}};
+  const inks=["france","germany","britain"].map(id=>render.countryInk(state,{id},ui));
+  assert.equal(new Set(inks).size,3);
+}
+console.log("Distinct political colours and stable turn order across all scenarios and palettes passed");

@@ -87,3 +87,23 @@ const actor=s.activeCountryId;
 assert.ok(r.concede(s,actor).ok);
 assert.ok(s.countries[actor].conceded);
 console.log("Battle pools, withdrawal, AI playback, handover and treaty checks passed");
+
+for(const autoCasualties of [true,false]){
+  const game=r.practiceBattle();
+  game.engagement.attackers.armour=1;
+  assert.match(page(game),/Casualties · Auto/);
+  assert.match(page(game,{manualLosses:true}),/Casualties · Manual/);
+  let count=0;
+  order(game,{type:"rollBattle",autoCasualties},{d6:()=>++count===4?1:6});
+  assert.equal(game.engagement.round,2);
+  if(autoCasualties){
+    assert.equal(game.engagement.status,"decision");
+    assert.deepEqual(game.engagement.attackerLoss,{infantry:1});
+    assert.equal(game.engagement.attackers.armour,1);
+  }else{
+    assert.equal(game.engagement.status,"casualties");
+    order(game,{type:"casualties",selection:{armour:1}});
+    assert.deepEqual(game.engagement.attackerLoss,{armour:1});
+  }
+}
+console.log("Automatic weakest-first loss per roll and manual override passed");

@@ -1084,7 +1084,10 @@
       const token = state.engagement.round + ":" + state.engagement.pending.side + ":" + state.engagement.pending.must;
       if (ui.casualtyToken !== token) {
         ui.casualtyToken = token;
-        ui.casualtyPick = {};
+        const e = state.engagement;
+        const bag = e.pending.side === "defender" ? e.defenders : e.attackers;
+        // A save from an earlier release may already be waiting for losses.
+        ui.casualtyPick = ui.manualLosses ? {} : window.FLUnits.removeHits(bag, e.pending.must).lost;
       }
     } else if (ui.casualtyToken) {
       ui.casualtyToken = "";
@@ -1575,7 +1578,7 @@
       ui.screen="conquer";
       window.FLConquer.mount(document.getElementById("app"),casting,()=>{
         ui.screen="setup";draw();
-      });
+      },!!ui.display.hd);
       return;
     }
     const piece=event.target.closest?.(".piece-handle");
@@ -2058,6 +2061,8 @@
         pumpAi();
         return;
       }
+    } else if (act === "toggle-losses") {
+      ui.manualLosses = !ui.manualLosses;
     } else if (act === "casualty-add" && state && state.engagement && state.engagement.pending) {
       const bag = state.engagement.pending.side === "defender" ? state.engagement.defenders : state.engagement.attackers;
       const id = node.dataset.unit;
@@ -2079,7 +2084,7 @@
       if (node && node.disabled !== undefined) node.disabled = true;
       const plans = ui.battlePlans || {};
       ui.battlePlans = {};
-      issue({ type: "rollBattle", countryId: engagement.countryId, plans:plans });
+      issue({ type: "rollBattle", countryId: engagement.countryId, plans:plans, autoCasualties: !ui.manualLosses });
       const after = state.engagement;
       ui.rollGuard = after ? after.fromId + ":" + after.toId + ":" + after.round + ":" + after.status : key;
       window.setTimeout(function () {

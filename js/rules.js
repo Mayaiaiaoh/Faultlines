@@ -2205,13 +2205,13 @@
     syncDefenders(state, engagement);
   }
 
-  function applyNextCasualty(state) {
+  function applyNextCasualty(state, auto = false) {
     const engagement = state.engagement;
     while (engagement.casualtyQueue && engagement.casualtyQueue.length) {
       const side = engagement.casualtyQueue[0];
       const hits = side === "defender" ? engagement.attackHits : engagement.defenceHits;
       const bag = sideBag(engagement, side);
-      if (humanChooses(state, engagement, side) && units.countOf(bag) > 0 && hits > 0) {
+      if (!auto && humanChooses(state, engagement, side) && units.countOf(bag) > 0 && hits > 0) {
         engagement.status = "casualties";
         engagement.pending = { side: side, hits: hits, must: Math.min(hits, units.countOf(bag)) };
         state.phase = "battle";
@@ -2420,7 +2420,7 @@
     engagement.casualtyQueue = [];
     if (resolved.attackHits > 0 && units.countOf(engagement.defenders)) engagement.casualtyQueue.push("defender");
     if (resolved.defenceHits > 0 && units.countOf(engagement.attackers)) engagement.casualtyQueue.push("attacker");
-    applyNextCasualty(state);
+    applyNextCasualty(state, action.autoCasualties === true);
   }
 
   // The side staying in place alone rolls. Round tactics and queued reinforcements have expired.

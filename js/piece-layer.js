@@ -187,7 +187,7 @@
     for(const p of pieces.sort((a,b)=>a.y-b.y)){
       gl.clear(gl.DEPTH_BUFFER_BIT);
       drawMesh(p.id,p.x/320-1,1-p.y/75,p.w/555,high?1.08:.43,
-        (p.right?Math.PI:0)+(high?.48:-.29),p.right?[.18,.51,.74]:[.96,.24,.09],0,1,1);
+        (p.right?Math.PI:0)+(high?.48:-.29),p.colour||(p.right?[.18,.51,.74]:[.96,.24,.09]),0,1,1);
     }
     ctx.drawImage(canvas,0,0,640,150);
     return true;

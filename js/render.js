@@ -224,31 +224,61 @@
   function paletteId(display) {
     return Object.hasOwn(palettes,display?.palette) ? display.palette : "classic";
   }
-  function countryInk(state,country,ui) {
-    const id=paletteId(ui?.display);
-    const custom=ui?.display?.colours?.[state.eraId+"/"+country.id];
-    if (/^#[0-9a-f]{6}$/i.test(custom)) return custom;
-    if (id==="classic") return null;
-    if (country.id==="open") return ({treasure:"#ac936a",lagoon:"#769ca4",porcelain:"#81999d",rustic:"#958c78"})[id] || "#899192";
-    const base=palettes[id][2+Math.max(0,state.factions.findIndex(f=>f.id===country.factionId))%5];
-    const rank=state.order.filter(key=>state.countries[key].factionId===country.factionId).indexOf(country.id);
-    return mix(base,rank%2 ? "#ffffff" : "#08131a",Math.min(.32,Math.ceil(Math.max(0,rank)/2)*.115));
+  // Stable national colours are independent of shuffled seats and alliance changes.
+  const national={
+    britain:"#cc3152",england:"#cc3152",france:"#2861ce",germany:"#414955",
+    italy:"#169857",russia:"#9c72cf",soviet:"#9f202a",ussr:"#9f202a",
+    usa:"#193977",america:"#193977",india:"#f68b24",china:"#eb4622",
+    japan:"#f6b1c6",scandinavia:"#57c8ed",latins:"#99c53d",balkans:"#1aa99d",
+    yugoslavia:"#1aa99d",belgrade:"#1aa99d",austria:"#f4cf51",ottoman:"#8d4e31",
+    gulf:"#05705f",maghreb:"#efbc6a",egypt:"#e4b747",sahel:"#9c623f",
+    austral:"#e2d326",vietminh:"#b14c9a",spain:"#efb42b",union:"#2959a2",
+    confederacy:"#9298a4",eurasia:"#9846ac",eastasia:"#e94e42",nac:"#245bb5",
+    europa:"#57c4ee",med:"#2da764",nile:"#f1c53f",andes:"#98c943"
+  };
+  function nationalBase(era,id){
+    if(id==="west")return era==="trafalgar"?national.britain:era==="gravelines"?national.spain:era==="jutland"?national.germany:"#ce3544";
+    if(id==="east")return era==="trafalgar"?"#3269ae":era==="gravelines"||era==="jutland"?national.britain:"#2f66b1";
+    return national[id]||"#76868a";
   }
-  function fillFor(state, country, ui) {
-    const faction = rules.factionById(state, country.factionId);
-    return countryInk(state,country,ui) || mix(country.accent, faction ? faction.color : "#888888", 0.5);
-  }
-  function landFill(state, country, ui) {
-    if (!country) return "#d9d3c6";
-    const ink=countryInk(state,country,ui);
+  const inkCache=new WeakMap();
+  function countryInk(state,country,ui){
     const style=paletteId(ui?.display);
-    if (ink) return mapTint(style,ink);
-    return mix(fillFor(state,country,ui),state.presentation==="admiralty" ? "#f6e6bf" : "#f6f1e6",state.presentation==="admiralty" ? .69 : .58);
+    if(country.id==="open")return "#848d8d";
+    const overrides=ui?.display?.colours;
+    const signature=style+"|"+state.eraId+"|"+(overrides?JSON.stringify(overrides):"");
+    let cached=inkCache.get(state);
+    if(cached?.signature!==signature){
+      const colours={},taken=new Set(),ids=eras.ERAS[state.eraId].countries.map(c=>c.id).filter(id=>id!=="open");
+      const assign=(id,ink)=>{
+        const value=mapTint(style,ink);
+        if(taken.has(value))return false;
+        taken.add(value);colours[id]=ink;return true;
+      };
+      for(const id of ids){
+        const ink=overrides?.[state.eraId+"/"+id];
+        if(/^#[0-9a-f]{6}$/i.test(ink))assign(id,ink.toLowerCase());
+      }
+      for(const id of ids){
+        if(colours[id])continue;
+        const base=nationalBase(state.eraId,id);
+        const ink=["classic","signal"].includes(style)?base:mix(base,palettes[style][1],.095);
+        if(!assign(id,ink)){
+          for(const alternative of Object.values(national))if(assign(id,alternative))break;
+        }
+      }
+      cached={signature,colours};inkCache.set(state,cached);
+    }
+    return cached.colours[country.id]||country.accent;
+  }
+  function fillFor(state,country,ui){return countryInk(state,country,ui);}
+  function landFill(state,country,ui){
+    return country?mapTint(paletteId(ui?.display),countryInk(state,country,ui)):"#d9d3c6";
   }
   function mapTint(style,ink) {
-    if (style.startsWith("rustic") || style==="treasure" || style==="vellum") return mix(ink,"#f5dba4",style==="vellum" ? .32 : .15);
-    if (style==="lagoon") return mix(ink,"#f4fffa",.17);
-    return mix(ink,"#fff6df",style==="signal" ? .08 : style==="porcelain" ? .12 : .24);
+    if(style.startsWith("rustic")||style==="treasure"||style==="vellum")return mix(ink,"#f5dba4",style==="vellum"?.17:.08);
+    if(style==="lagoon")return mix(ink,"#f4fffa",.12);
+    return mix(ink,"#fff6df",style==="signal"?0:style==="porcelain"?.08:.11);
   }
   function chips(key) {
     return '<span class="colour-chips" aria-hidden="true">'+palettes[key].slice(1,6).map(c=>'<i style="background:'+c+'"></i>').join("")+'</span>';
@@ -274,7 +304,7 @@
     const featured=["treasure","lagoon","porcelain","midnight"];
     const choices=["rustic","rusticIvory","rusticWood","rusticCopper"].map(swatch).join("");
     const others=Object.keys(palettes).filter(id=>!id.startsWith("rustic")&&!featured.includes(id)).map(swatch).join("");
-    const countries=state ? '<h3>Country colours</h3><p>Choose a swatch to override the palette for this era.</p><div class="ink-grid">'+state.order.filter(id=>id!=="open").map(id=>{
+    const countries=state ? '<h3>Country colours</h3><p>Each country keeps its colour across turns. Choose a swatch to customise it for this era.</p><div class="ink-grid">'+state.order.filter(id=>id!=="open").map(id=>{
       const c=state.countries[id];
       return '<label><input type="color" data-field="country-ink" data-country="'+esc(id)+'" value="'+fillFor(state,c,ui)+'">'+esc(c.name)+'</label>';
     }).join("")+'</div>' : '<p>You can customise individual countries once the campaign begins.</p>';
@@ -892,6 +922,7 @@
       const finish=paletteId(ui?.display);
       const rustic=finish.startsWith("rustic") || finish==="treasure";
       let fill = sea ? (finish==="classic"?"#22536e":palettes[finish][1]) : landFill(state, owner, ui);
+      if(sea&&!unheld&&layer==="political")fill=mix(countryInk(state,owner,ui),fill,.26);
       let badge = "";
       if (layer === "strength") {
         badge = strength;
@@ -1391,7 +1422,7 @@
       return html+'</section>';
     }
     return '<section class="dice-tray" aria-label="Battle dice" aria-live="polite"><div class="tray-label">'+
-      (e.withdrawal?'Retreat · Unanswered roll':e.round?'Round '+e.round+' · Dice landed':'Dice tray · One die per piece')+'</div><div class="opponents">'+
+      (e.pendingDefence?'Volley '+(e.round+1)+' · Defence to roll':e.withdrawal?'Retreat · Unanswered roll':e.round?'Round '+e.round+' · Dice landed':'Dice tray · One die per piece')+'</div><div class="opponents">'+
       lane("attacker",e.attackRolls,e.attackHits)+lane("defender",e.defenceRolls,e.defenceHits)+'</div></section>';
   }
 
@@ -1437,6 +1468,8 @@
       '</small><h2>' + esc(state.territories[e.toId].name) + '</h2></div><button class="btn" data-act="focus-battle">Locate</button>' +
       (pending?'':'<button class="btn primary roll-wait" data-act="roll-battle" aria-label="Roll dice">Roll dice</button>')+'</header>';
     html += '<p class="front-path">' + esc(state.territories[e.fromId].name) + ' → ' + esc(state.territories[e.toId].name) + '</p>';
+    if (!pending) html += '<button class="btn loss-mode" data-act="toggle-losses" aria-pressed="'+(!ui.manualLosses)+'">Casualties · '+(ui.manualLosses?'Manual':'Auto')+'</button> <small>' +
+      (ui.manualLosses?'Choose losses after rolling.':'Roll dice accepts losses, weakest units first.')+'</small>';
     html += landscape(state,e,ui);
     html += '<div class="opponents">'+sidePanel("attacker",attacker,e.attackers) + sidePanel("defender",defender,e.defenders)+'</div>';
     html += diceTray(e,pools);
@@ -3399,6 +3432,7 @@
         if (!item.playable) return '<p class="library-note"><strong>' + esc(item.name) + ".</strong> " + esc(item.blurb) + "</p>";
         return '<button class="era-card" data-act="library" data-era="' + item.eraId + '" data-year="' + item.startYear + '" data-season="' + item.startSeason + '"><h2>' + esc(item.name) + '</h2><p>' + esc(item.blurb) + "</p></button>";
       }).join("") + "</div></details>" : "");
+    const previewState={eraId:era.id};
     const countries = era.countries.filter(function (country) { return country.seat !== false; }).map(function (country) {
       const faction = era.factions.filter(function (f) { return f.id === country.factionId; })[0];
       const yours = setupState.role === "player" && setupState.playerCountryId === country.id;
@@ -3414,7 +3448,7 @@
           const label = value === "ai" ? "AI" : value === "human" ? "Human hotseat" : "Dormant";
           return '<option value="' + value + '"' + (control === value ? " selected" : "") + ">" + label + "</option>";
         }).join("") + "</select>";
-      return '<label class="country-pick"><input type="radio" name="player" data-field="player" value="' + country.id + '"' + (setupState.playerCountryId === country.id ? " checked" : "") + (setupState.role === "player" ? "" : " disabled") + '><span><strong>' + esc(country.name) + '</strong><br><span class="faint">' + esc(faction.name) + " · " + esc(country.profile) + " · timeout strategy</span></span>" + select + doctrineSelect + "</label>";
+      return '<label class="country-pick"><input type="radio" name="player" data-field="player" value="' + country.id + '"' + (setupState.playerCountryId === country.id ? " checked" : "") + (setupState.role === "player" ? "" : " disabled") + '><span><strong><i class="country-dot" style="background:'+countryInk(previewState,country,ui)+'"></i>' + esc(country.name) + '</strong><br><span class="faint">' + esc(faction.name) + " · " + esc(country.profile) + " · timeout strategy</span></span>" + select + doctrineSelect + "</label>";
     }).join("");
     const strategistOptions = era.countries.filter(function (country) { return country.seat !== false; }).map(function (country) {
       return '<option value="' + country.id + '"' + (setupState.strategistCountryId === country.id ? " selected" : "") + ">" + esc(country.name) + "</option>";
@@ -3435,11 +3469,11 @@
       return '<option value="' + index + '"' + (index === startSeason ? " selected" : "") + ">" + name + "</option>";
     }).join("");
     const quick=era.countries.filter(c=>c.seat!==false).map(c=>'<option value="'+c.id+'"'+((setupState.role==="strategist"?setupState.strategistCountryId:setupState.playerCountryId)===c.id?' selected':'')+'>'+esc(c.name)+'</option>').join("");
-    const briefing='<section class="dispatch-brief"><small>'+era.startYear+' &nbsp; / &nbsp; '+(battle?era.battleDays+' tactical days':'Campaign')+'</small><h2>'+esc(era.name)+'</h2><p>'+esc(era.political)+'</p>'+
+    const briefing='<section class="dispatch-brief"><div class="atlas-banner" aria-hidden="true"></div><small>'+era.startYear+' &nbsp; / &nbsp; '+(battle?era.battleDays+' tactical days':'Campaign')+'</small><h2>'+esc(era.name)+'</h2><p>'+esc(era.political)+'</p>'+
       (era.terrain?'<small>Historical setting · Abstract fleets and objectives · <a target="_blank" rel="noopener" href="'+esc(era.sources[0])+'">History ↗</a></small>':'')+
       (setupState.role==="spectator"?'<strong>Spectator</strong>':'<label class="field">'+(setupState.role==="strategist"?'Advise':'Command')+'<select data-field="'+(setupState.role==="strategist"?'strategist':'player')+'">'+quick+'</select></label>')+
       '<button class="btn primary" data-act="start">'+(battle?'Begin battle':'Begin campaign')+'</button><small>'+(battle?'Campaign save protected · Save battles as files.':(setupState.mode==="turn"?(setupState.randomStart===false?'Player starts':'Random starting order'):'Timeline')+' · '+(ui.resumeOk?'Replaces browser save':'Autosave on'))+'</small></section>';
-    return '<div class="setup launch"><header class="setup-bar"><div class="brand">'+mark()+'<div><h1>FAULTLINES</h1><p>Eight campaigns · Nine battles</p></div></div>'+
+    return '<div class="setup launch edition"><header class="setup-bar"><div class="brand">'+mark()+'<div><h1>FAULTLINES</h1><p>Eight campaigns · Nine battles · Conquer</p></div></div>'+
       (ui.resumeOk?'<button class="btn resume-beacon" data-act="resume">▶ &nbsp; Resume saved campaign</button>':'')+
       '<div class="row-actions"><button class="btn-quiet" data-act="load-open">Load file</button><button class="btn-quiet" data-act="rules">Rules</button></div></header>'+
       (ui.notice||ui.resumeError?'<p class="notice">'+esc(ui.notice||ui.resumeError)+'</p>':'')+
