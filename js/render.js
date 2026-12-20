@@ -198,26 +198,26 @@
 
   const palettes = {
     classic:["Original","#13394f","#436a89","#bd674f","#a59a72","#769858","#bb87be"],
-    fjord:["Fjord","#102844","#3089cc","#ec8432","#828da1","#39ab92","#c87aca"],
-    lagoon:["Ethereal turquoise","#246d77","#80e4cf","#f19a8a","#edd199","#bca7eb","#9bbefa"],
+    fjord:["Fjord","#285575","#68aed2","#d08358","#bfb48e","#74b6a2","#b990a3"],
+    lagoon:["Ethereal turquoise","#246d77","#89dfc7","#e59282","#dec89c","#b39bd4","#97bcec"],
     treasure:["Treasure Map","#ebcd93","#516e48","#ad4631","#c28b37","#875678","#4e8880"],
     porcelain:["Porcelain","#c6dce0","#315585","#af5246","#c29948","#507762","#73548c"],
     midnight:["Moonlit atlas","#344768","#82afb3","#d58679","#d5b66e","#9784bc","#9ebf83"],
-    dusk:["Dusk","#251d43","#9883ee","#ed9857","#909bb0","#de6497","#40bece"],
-    rusticIvory:["Rustic · Parchment","#efdfb8","#8e9854","#ab4730","#e5aa40","#8a5961","#a9784e"],
-    rusticWood:["Rustic · Woodland","#a39e68","#3e5c32","#a34325","#d49e2c","#70413c","#91803a"],
-    rusticCopper:["Rustic · Copper","#804729","#a7924b","#e17045","#ebb65a","#a75659","#ca8753"],
-    rustic:["Rustic atlas","#c9ab77","#747336","#b34f32","#d39a40","#854856","#825a36"],
-    vellum:["Vellum","#736452","#a68151","#845649","#d3b57a","#82907b","#796584"],
-    indigo:["Indigo ink","#151e42","#5c86c8","#e0a046","#9392a9","#539288","#be749e"],
-    copper:["Copperplate","#302321","#50a598","#d97143","#ab9667","#8289ae","#b86d83"],
-    forest:["Pine forest","#102d26","#459969","#e5aa48","#93a580","#779cb0","#c46d62"],
-    arctic:["Polar night","#143345","#65c7ea","#e67e68","#a5afbd","#7c9ccc","#e6bd78"],
-    coral:["Coral reef","#083b50","#42c6c1","#ff776c","#e6c985","#9896dc","#83b269"],
-    sakura:["Cherry blossom","#382337","#d478a1","#80b49b","#d9b788","#8e94ce","#cf8359"],
-    ember:["Embers","#291712","#e05c30","#f6bd51","#8a8881","#588a97","#a371b6"],
-    violet:["Amethyst","#221433","#9766c9","#50c2ad","#b7a1a8","#e5899e","#ddb251"],
-    cobalt:["Blueprint","#0b2b61","#52baff","#ffda68","#8ea5c8","#a08bea","#ff9070"],
+    dusk:["Dusk","#403654","#a795cd","#e29e73","#afb7c1","#c47891","#73b6b0"],
+    rusticIvory:["Rustic · Parchment","#efdfb8","#727b46","#9d4736","#bc8535","#825466","#47746a"],
+    rusticWood:["Rustic · Woodland","#a39e68","#314f3c","#893b2e","#d6ac60","#6b4859","#48676a"],
+    rusticCopper:["Rustic · Copper","#804729","#96a670","#db8263","#e7be79","#b07d8d","#72aa9d"],
+    rustic:["Rustic atlas","#ece4cd","#447566","#ac5146","#bf8c40","#765977","#4a737c"],
+    vellum:["Vellum","#bdd3c7","#9e7038","#813832","#58694d","#59476a","#427171"],
+    indigo:["Indigo ink","#2c4269","#7ca4cf","#d89b50","#a9a7b8","#639f95","#b67786"],
+    copper:["Copperplate","#523933","#70a699","#d07a4c","#cbb383","#8999b6","#b87585"],
+    forest:["Pine forest","#234c40","#7db287","#dfaf65","#b6b08e","#83a9be","#c57769"],
+    arctic:["Polar night","#345c70","#88c7d3","#d89077","#b8b4a5","#8b9dd2","#c8b67e"],
+    coral:["Coral reef","#195569","#76c3b6","#e08a76","#dfc990","#a39ac8","#9cb182"],
+    sakura:["Cherry blossom","#58374c","#cf88a4","#89b8a6","#d7b782","#929ecc","#cc8866"],
+    ember:["Embers","#512b22","#cc6e4c","#e5b767","#a29990","#66979c","#aa859a"],
+    violet:["Amethyst","#402e58","#b391cf","#7abcae","#b5a9a4","#d99391","#dbb679"],
+    cobalt:["Blueprint","#163e76","#78b8e3","#ebcb80","#a3adc1","#a196cd","#e39a7a"],
     noir:["Silver screen","#17191c","#e4e7ed","#606875","#999da3","#bdb6a9","#7c7473"],
     signal:["High contrast","#0b1520","#0072b2","#e69f00","#797979","#009e73","#cc79a7"]
   };
@@ -229,7 +229,7 @@
     const custom=ui?.display?.colours?.[state.eraId+"/"+country.id];
     if (/^#[0-9a-f]{6}$/i.test(custom)) return custom;
     if (id==="classic") return null;
-    if (country.id==="open") return ({treasure:"#ac936a",lagoon:"#769ca4",porcelain:"#81999d",rustic:"#998261"})[id] || "#899192";
+    if (country.id==="open") return ({treasure:"#ac936a",lagoon:"#769ca4",porcelain:"#81999d",rustic:"#958c78"})[id] || "#899192";
     const base=palettes[id][2+Math.max(0,state.factions.findIndex(f=>f.id===country.factionId))%5];
     const rank=state.order.filter(key=>state.countries[key].factionId===country.factionId).indexOf(country.id);
     return mix(base,rank%2 ? "#ffffff" : "#08131a",Math.min(.32,Math.ceil(Math.max(0,rank)/2)*.115));
@@ -315,7 +315,8 @@
       "</defs>" +
       '<g id="world-camera">' +
       '<rect class="ocean-fill" x="-4000" y="-4000" width="16000" height="16000"/>' +
-      '<g id="land">' + land + "</g>" +
+      '<g class="coastal-shelf" pointer-events="none" aria-hidden="true"><use href="#land" class="rock"/><use href="#land" class="rim"/></g>' +
+      '<g id="land">' + land + '</g><g class="turn-relief" pointer-events="none" aria-hidden="true"></g><g class="selection-ink" pointer-events="none" aria-hidden="true"></g><g class="turn-pins" pointer-events="none"></g>' +
       '<g id="lanes">' + lanes + "</g>" +
       '<g id="rails">' + lands + "</g>" +
       '<g id="routes"></g>' +
@@ -433,7 +434,8 @@
       '<path class="graticule" d="' + geo.graticule + '"/>' +
       oceans +
       (geo.polar ? '<path class="polar" d="' + geo.polar + '"/>' : "") +
-      '<g id="land">' + land + "</g>" +
+      '<g class="coastal-shelf" pointer-events="none" aria-hidden="true"><use href="#land" class="rock"/><use href="#land" class="rim"/></g>' +
+      '<g id="land">' + land + '</g><g class="turn-relief" pointer-events="none" aria-hidden="true"></g><g class="selection-ink" pointer-events="none" aria-hidden="true"></g><g class="turn-pins" pointer-events="none"></g>' +
       '<g id="markers"></g>' +
       "</g>" +
       '<use class="world-copy" href="#world-body" transform="translate(' + geo.width + ' 0)"/>' +
@@ -480,11 +482,12 @@
     const bounds = svg.getBoundingClientRect();
     const ppu = Math.min((bounds.width || box.width) / box.width, (bounds.height || box.height) / box.height) * (k || 1);
     const overview = ppu < .155 && (bounds.width <= 700 || bounds.height <= 320);
+    svg.style?.setProperty("--lift",(Math.min(7,ppu*16+1)/ppu)+"px");
     const screen = markerScale(k).toFixed(4);
     const target = Math.max(24, Math.min(38, 22 + (k || 1) * 3.2));
     const board = (target / (14 * Math.max(ppu, 0.04))).toFixed(4);
     svg.querySelectorAll("[data-pin]").forEach(function (node) {
-      const scale = node.classList.contains("route-tag") || node.classList.contains("ocean-label") ? 1 / ppu : node.hasAttribute("data-board") ? board : node.hasAttribute("data-map") ? planted : screen;
+      const scale = node.classList.contains("command-pin") || node.classList.contains("route-tag") || node.classList.contains("ocean-label") ? 1 / ppu : node.hasAttribute("data-board") ? board : node.hasAttribute("data-map") ? planted : screen;
       node.setAttribute("transform", "translate(" + node.getAttribute("data-x") + " " + node.getAttribute("data-y") + ") scale(" + scale + ")");
     });
     svg.querySelectorAll(".place-label").forEach(function (node) {
@@ -911,19 +914,146 @@
     return cells;
   }
 
+  // Use the same validation as the order buttons. A possible order is never mandatory.
+  function commandReport(state,ui) {
+    const active=state.countries[state.activeCountryId];
+    const viewer=rules.viewerFor(state,ui);
+    const own=state.mode==="turn" && active && active.id===viewer &&
+      actingId(state,ui)===viewer && !ui.fullAuto && !state.engagement && rules.turnControl(state).ok;
+    const phase=rules.phaseOf(state);
+    const rows=Object.values(state.territories).filter(t=>t.ownerId===active?.id)
+      .sort((a,b)=>Number(b.id===active.capital)-Number(a.id===active.capital)||a.name.localeCompare(b.name));
+    const reserves=Object.entries(state.purchased?.[active?.id]||{}).filter(([,n])=>n>0);
+    const holdings=rows.map((t,i)=>{
+      const legal=(type,params={})=>rules.legalAction(state,{type,countryId:active.id,territoryId:t.id,...params}).ok;
+      const options=[];
+      const staged=own && (state.orderQueue||[]).filter(a=>a.fromId===t.id || a.territoryId===t.id).length;
+      let hint="Holding",ready=false;
+      if(own) {
+        if (phase==="purchase" || phase==="mobilize") {
+          if(reserves.some(([unitId])=>legal("place",{amount:1,unitId}))) options.push("Place units");
+          if(phase==="purchase") {
+            for(const [type,label] of [["fortify","Fortify"],["port","Port"],["base","Base"]])
+              if(legal(type)) options.push(label);
+          }
+          hint=options.join(" · ") || (phase==="mobilize" ? "No units to place here" : "No local build");
+          ready=options.length>0;
+        } else if(phase==="combatMove" || phase==="noncombat") {
+          const groups=Object.values(ui.fieldStatus?.[t.id] || rules.fieldStatus(state,t.id));
+          const free=groups.filter(g=>["move","attack","support"].includes(g.status));
+          ready=free.length>0;
+          hint=ready ? (free.every(g=>g.status==="support") ? "Group support" : phase==="combatMove" ? "Can attack" : "Can move") :
+            groups.length===0 ? "No forces" : groups.every(g=>!g.free) ? (staged?"Orders staged":"Already moved") :
+            phase==="combatMove" ? "No legal attack" : "No legal move";
+        } else if(phase==="collect") hint="Income phase";
+        else if(phase==="combat") hint="Review battles";
+      }
+      if(staged && hint!=="Orders staged") hint+=" · "+staged+" staged";
+      return {id:t.id,name:t.name,n:i+1,capital:t.id===active.capital,ready,hint,options,
+        cut:own && !rules.inSupply(state,t.id),front:t.id===state.front?.toId};
+    });
+    return {holdings,own,active,phase,ready:holdings.filter(t=>t.ready).length};
+  }
+
+  function territoryPanel(state,ui,expanded=false) {
+    const {holdings,own,active,phase,ready}=commandReport(state,ui);
+    if(!active || !holdings.length) return "";
+    const title=own?"Your territories":active.name;
+    const count=own && ["purchase","mobilize","combatMove","noncombat"].includes(phase)
+      ? (ready ? ready+" with options" : "No local orders") : rules.phaseLabel(phase);
+    const guide={purchase:"Buy for the whole country below. Select a territory for local building or placement.",
+      combatMove:ready?"Select a force to stage an attack. Attacks are optional.":"Review staged orders or advance to combat.",
+      combat:"Resolve staged attacks, then advance to movement.",
+      noncombat:ready?"Choose a territory to move forces or reinforce a front.":"Review staged orders or advance to placement.",
+      mobilize:ready?"Choose a destination for your reserves.":"No placements available. Advance to income.",
+      collect:"Review your income and end your turn."};
+    const item=t=>'<button type="button" class="holding" data-act="locate-holding" data-id="'+esc(t.id)+'" aria-pressed="'+(ui.selectedId===t.id)+'" data-ready="'+t.ready+'">'+
+      '<b>'+t.n+'</b><span><strong>'+esc(t.name)+'</strong><small>'+esc(t.hint)+'</small></span>'+
+      '<span class="holding-flags">'+(t.capital?'Capital':'')+(t.front?'<em>Front</em>':'')+(t.cut?'<em>Cut off</em>':'')+'</span></button>';
+    const heading='<span>'+esc(title)+' · '+holdings.length+'</span><small>'+esc(count)+'</small>';
+    const body='<div class="holding-list">'+holdings.map(item).join("")+'</div>';
+    if(expanded) return '<section class="modal territory-sheet" role="dialog" aria-label="Territories"><div class="ink-head"><h2>'+esc(active.name)+'</h2><button class="btn primary" data-act="close-modal">Done</button></div><div class="holding-head">'+heading+'</div><p>'+(own?"Select a territory to open its orders on the Player board.":"Select a territory to locate it on the map.")+'</p>'+body+'</section>';
+    return '<section class="command-list"><div class="holding-head">'+heading+'</div>'+body+
+      (own?'<p>'+esc(guide[phase])+'</p>':'')+'</section>';
+  }
+
   function atlasToolbar(state, ui) {
     const layer = atlasMode(ui);
+    const report=commandReport(state,ui);
+    const holdings=report.holdings.length ? '<button class="holdings-open" data-act="holdings" aria-haspopup="dialog">'+(report.own?"My territories":"Territories")+' <b>'+report.holdings.length+'</b></button>' : "";
     const tabs = Object.keys(atlasLayers).map(function (key) {
       return '<button type="button" data-act="atlas" data-layer="' + key + '" aria-pressed="' + (layer === key) + '">' + atlasLayers[key] + "</button>";
     }).join("");
     const options = Object.values(state.territories).sort(function (a,b) { return a.name.localeCompare(b.name); }).map(function (t) {
       return '<option value="' + esc(t.id) + '">' + esc(t.name) + '</option>';
     }).join("");
-    return '<nav class="atlas-tools" aria-label="Battlefield layers">' + tabs +
+    return '<nav class="atlas-tools" aria-label="Battlefield layers">' + holdings + tabs +
       '<select data-field="routes-for" aria-label="Movement trails by player" title="Last six routes for the selected player"><option value="">All routes</option>' +
       '<option value="off"' + (ui.routesFor==="off" ? " selected" : "") + '>Hide trails</option>' +
       state.order.map(id=>'<option value="'+esc(id)+'"'+(ui.routesFor===id ? ' selected' : '')+'>'+esc(state.countries[id].name)+'</option>').join("") + '</select>' +
       '<select data-field="find-theatre" aria-label="Find a theatre"><option value="">Find theatre…</option>' + options + '</select></nav>';
+  }
+
+  // Keep the base map as the hit surface. Animate only the raised faces,
+  // retaining progress when a redraw or a fast AI handover interrupts a lift.
+  const reliefState=new WeakMap();
+  function turnRelief(svg,enabled,ink) {
+    const layer=svg.querySelector(".turn-relief");
+    if(!layer) return;
+    let motion=reliefState.get(svg);
+    if(!motion) {
+      motion={faces:new Map()};
+      reliefState.set(svg,motion);
+    }
+    if(motion.frame) cancelAnimationFrame(motion.frame);
+    if(!enabled) {
+      motion.faces.clear();
+      layer.replaceChildren();
+      ink?.style.removeProperty("transform");
+      return;
+    }
+    const now=performance.now();
+    const instant=window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const active=new Set(svg.querySelectorAll("#land .commanded:not(.sea-zone)"));
+    const ns="http://www.w3.org/2000/svg";
+    for(const node of active) {
+      if(motion.faces.has(node)) continue;
+      const group=document.createElementNS(ns,"g");
+      node.id ||= "region-"+node.dataset.id;
+      for(const kind of ["base","side","face"]) {
+        const use=document.createElementNS(ns,"use");
+        use.setAttribute("href","#"+node.id);
+        use.setAttribute("class",kind);
+        group.appendChild(use);
+      }
+      layer.appendChild(group);
+      motion.faces.set(node,{group,value:0,target:0});
+    }
+    for(const [node,f] of motion.faces) {
+      const target=Number(active.has(node));
+      if(f.target!==target) Object.assign(f,{target,from:f.value,start:now});
+    }
+    function tick(time) {
+      motion.frame=0;
+      if(!svg.isConnected) return;
+      let moving=false,selectedHeight=0;
+      for(const [node,f] of motion.faces) {
+        const t=instant?1:Math.max(0,Math.min(1,(time-f.start)/720));
+        f.value=f.from+(f.target-f.from)*t*t*(3-2*t);
+        if(t<1) moving=true;
+        else if(!f.target) {
+          f.group.remove();
+          motion.faces.delete(node);
+          continue;
+        }
+        const height=f.value*1.12;
+        f.group.style.setProperty("--rise",height.toFixed(3));
+        if(node.classList.contains("selected")) selectedHeight=height;
+      }
+      if(ink) ink.style.transform="translateY(calc(var(--lift) * -"+selectedHeight.toFixed(3)+"))";
+      if(moving) motion.frame=requestAnimationFrame(tick);
+    }
+    tick(now);
   }
 
   function paintMap(svg, state, ui) {
@@ -944,6 +1074,11 @@
       brightIds.forEach(function (id) {
         if (state.territories[id] && state.territories[id].ownerId === activeCountry.id) bright[id] = true;
       });
+    }
+    const involved=new Set();
+    for(const order of [...(state.orderQueue||[]),state.engagement,state.front,ui.replay?.[0]]) {
+      if(!order) continue;
+      for(const id of [order.fromId,order.toId,order.territoryId]) if(id){bright[id]=true;involved.add(id);}
     }
     if (selected) bright[selected] = true;
     Object.keys(moves).forEach(function (id) { bright[id] = true; });
@@ -997,6 +1132,7 @@
       group.setAttribute("data-layer", layerName);
       group.setAttribute("data-presentation", state.presentation || "board");
       group.setAttribute("data-palette", paletteId(ui.display));
+      group.setAttribute("data-hd", ui.display?.hd?"on":"off");
     }
     svg.querySelectorAll(".theatre-label").forEach(function (node) {
       const cell = cells[node.dataset.id];
@@ -1015,6 +1151,8 @@
       node.setAttribute("fill", cell.fill);
       node.dataset.caption = cell.caption;
       node.dataset.detail = cell.detail;
+      node.classList.toggle("commanded",territory.ownerId===activeCountry?.id);
+      node.classList.toggle("involved",involved.has(id));
       node.classList.toggle("front-target", id === state.engagement?.toId || id===state.front?.toId);
       node.classList.toggle("selected", id === selected);
       node.classList.toggle("interest", !!bright[id] && id !== selected);
@@ -1034,6 +1172,27 @@
       }
       title.textContent = cell.caption + ". " + cell.detail;
     });
+    const ink=svg.querySelector(".selection-ink");
+    if(ink && ink.dataset.focus!==(selected||"")) {
+      ink.dataset.focus=selected||"";
+      ink.replaceChildren();
+      if(selected) svg.querySelectorAll(".territory.selected path,.territory.selected ellipse").forEach((shape,i)=>{
+        shape.setAttribute("vector-effect","non-scaling-stroke");if(!shape.id) shape.id="edge-"+selected+"-"+i;
+        for(const kind of ["outer","inner"]){
+          const line=document.createElementNS("http://www.w3.org/2000/svg","use");
+          line.setAttribute("href","#"+shape.id);
+          line.setAttribute("class",kind);
+          ink.appendChild(line);
+        }
+      });
+    }
+    turnRelief(svg,ui.display?.hd && state.mode==="turn" && (!state.winner || state.winner.continued),ink);
+    const pins=svg.querySelector(".turn-pins");
+    if(pins) pins.innerHTML=commandReport(state,ui).holdings.map(t=>{
+      const at=landPoint(t.id,state);
+      if(!at) return "";
+      return '<g class="command-pin'+(t.id===selected?" picked":"")+'" data-pin data-x="'+at.x+'" data-y="'+at.y+'"><path d="M0 0L-29 25"/><circle cx="-32" cy="28" r="9"/><text x="-32" y="31.5" text-anchor="middle">'+t.n+'</text></g>';
+    }).join("");
     paintLanes(svg, state);
     let markers = "";
     const pinIds = state.board ? state.board.ids : map.ids;
@@ -2576,10 +2735,14 @@
       (aid?'<button class="btn" data-act="aid-front">Support '+aid+' · 2 industry for +1</button>':'')+'</section>':"";
     const forceOpen = ordering || phaseNow === "mobilize";
     const forceBlock = '<details class="turn-fold"' + (forceOpen ? " open" : "") + '><summary>Deployed forces</summary>' + roster + formations + forces + "</details>";
-    const location = selected ? '<div class="selected-place">Selected · <strong>' + esc(selected.name) + '</strong></div>' : "";
+    const local=own && phaseNow==="purchase" && selected?.ownerId===actor.id ? commandReport(state,ui).holdings.find(t=>t.id===selected.id) : null;
+    const builds=local ? [["Fortify","fortify",3],["Port","port",4],["Base","base",3]].filter(([label])=>local.options.includes(label))
+      .map(([label,act,cost])=>'<button class="btn" data-act="'+act+'">'+label+' · '+cost+'</button>').join("") : "";
+    const location = selected ? '<div class="selected-place"><span>Selected · '+esc(state.countries[selected.ownerId]?.name || "Unheld")+'</span><strong>'+esc(selected.name)+'</strong>'+
+      (builds?'<div class="local-build">'+builds+'</div>':"")+'</div>' : "";
     return '<section class="turn-bar" aria-label="Player board">' + status +
       '<div class="board-scroll" data-context="' + esc(active.id + ":" + phaseNow) + '">' +
-      bulletin + thinking + decisionCard(state, actor) + location + queue + (ordering ? units : "") +
+      bulletin + thinking + decisionCard(state, actor) + territoryPanel(state,ui) + location + queue + (ordering ? units : "") +
       (ordering ? forceBlock : "") + economy + tools + strategy + (ordering ? "" : forceBlock) + timer +
       "</div>" + actions + "</section>";
   }
@@ -3128,7 +3291,8 @@
       return '<button type="button" data-act="table-panel" data-panel="' + id + '" aria-pressed="' + (panel === id) + '">' + label + '</button>';
     }
     const tabs = '<nav class="table-tabs" aria-label="Table view">' + (turn ? tab("board", "Player board") : "") +
-      tab("intel", "Diplomacy"+(state.pacts?.some(p=>!p.active && p.to===actorId)?" · 1":"")) + tab("map", "Map only") + "</nav>";
+      tab("intel", "Diplomacy"+(state.pacts?.some(p=>!p.active && p.to===actorId)?" · 1":"")) + tab("map", "Map only") +
+      '<button class="hd-toggle" data-act="toggle-hd" aria-pressed="'+!!ui.display?.hd+'" title="Animated water and raised land" aria-label="HD water and raised land">HD</button></nav>';
     const track = turn ? '<ol class="turn-track" aria-label="Turn phases">' + rules.PHASES.map(function (id, i) {
       return '<li' + (id === rules.phaseOf(state) ? ' aria-current="step"' : '') + '><b>0' + (i+1) + '</b><span>' + esc(rules.phaseLabel(id)) + '</span></li>';
     }).join("") + "</ol>" : "";
@@ -3246,7 +3410,7 @@
     const seasonOptions = seasons.map(function (name, index) {
       return '<option value="' + index + '"' + (index === startSeason ? " selected" : "") + ">" + name + "</option>";
     }).join("");
-    return '<div class="setup"><header class="setup-bar"><div class="brand">' + mark() + "<div><h1>FAULTLINES</h1><p>v82 · Eight campaigns · One world table</p></div></div>" +
+    return '<div class="setup"><header class="setup-bar"><div class="brand">' + mark() + "<div><h1>FAULTLINES</h1><p>v83 · Eight campaigns · One world table</p></div></div>" +
       '<div class="row-actions setup-start"><button class="btn primary" data-act="start">Begin campaign</button>' + touchButton(ui) + colourButton(ui) + '<button class="btn-quiet" data-act="rules">Rules</button></div></header>' +
       "<p class=\"lede\">Choose an era and a country, or try a battle before starting your campaign.</p>" +
       '<div class="row-actions practice-entry"><button class="btn" data-act="practice">Try a Faultline</button><button class="btn" data-act="channel-practice">English Channel · 1588</button><span>Play both sides · Your saved campaign stays untouched.</span></div>' +
@@ -3328,6 +3492,7 @@
     let inner = "";
     if (ui.modal==="concede" && state) inner=concedeSheet(state);
     else if (ui.modal === "skip" && state) inner = skipSheet(state);
+    else if (ui.modal==="holdings" && state) inner=territoryPanel(state,ui,true);
     else if (ui.modal === "colours") inner = colourSheet(ui,state);
     else if (ui.modal === "rules") inner = rulesHtml();
     else if (ui.modal === "online") inner = onlineHtml();
@@ -3360,7 +3525,7 @@
     frame.style.setProperty("--front-y", top + "px");
   }
 
-  const api = { passScreen, banter, paletteId, paletteNames:Object.keys(palettes), countryInk, routePoints: routePoints, nearestX: nearestX, moveEntries: moveEntries, chatEntries: chatEntries, chatSeats: chatSeats, atlasData: atlasData, setup: setup, game: game, actingId: actingId, mapSvg: mapSvg, paintMap: paintMap, syncMapZoom: syncMapZoom, orderDraft: orderDraft, orderLabel: orderLabel, advise: advise, placeBattle: placeBattle, routeMarkup: routeMarkup };
+  const api = { commandReport, passScreen, banter, paletteId, paletteNames:Object.keys(palettes), countryInk, routePoints: routePoints, nearestX: nearestX, moveEntries: moveEntries, chatEntries: chatEntries, chatSeats: chatSeats, atlasData: atlasData, setup: setup, game: game, actingId: actingId, mapSvg: mapSvg, paintMap: paintMap, syncMapZoom: syncMapZoom, orderDraft: orderDraft, orderLabel: orderLabel, advise: advise, placeBattle: placeBattle, routeMarkup: routeMarkup };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   g.FLRender = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

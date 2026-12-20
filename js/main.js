@@ -1006,6 +1006,7 @@
   }
 
   function draw() {
+    document.body.dataset.hd=ui.display.hd?"on":"off";
     document.body.dataset.touch=ui.display.touch ? "on" : "off";
     if (ui.battleResult && state?.activeCountryId!==ui.seenActive) {
       ui.battleResult=null;
@@ -1028,6 +1029,13 @@
     if (state && ui.seenActive !== state.activeCountryId) {
       const previous = ui.seenActive;
       ui.seenActive = state.activeCountryId;
+      if (ui.modal==="holdings") ui.modal=null;
+      if (previous && !state.engagement) {
+        const current=state.countries[state.activeCountryId];
+        const home=state.territories[current?.capital];
+        ui.selectedId=(home?.ownerId===current?.id ? home : Object.values(state.territories).find(t=>t.ownerId===current?.id))?.id || "";
+        ui.destId="";ui.inspectOpen=false;
+      }
       ui.pick={};
       ui.clockChoice=0;
       if (["skip","concede"].includes(ui.modal)) ui.modal=null;
@@ -1116,6 +1124,7 @@
       if (slot && state && ui.screen === "game") {
         if (held) slot.appendChild(held);
         else slot.innerHTML = renderApi.mapSvg(state);
+        window.FLOcean?.mount(ui.display.hd ? slot : null);
         renderApi.paintMap(slot.querySelector("#world-map"), state, ui);
         const overlay=document.getElementById("battle-overlay");
         const fight=state.engagement||ui.replay?.[0]||state.combat;
@@ -1617,6 +1626,30 @@
     if (act==="pause-replay" && ui.replay) {
       ui.replayPaused=!ui.replayPaused;draw();scheduleReplay();return;
     }
+    if (act==="toggle-hd") {
+      ui.display.hd=!ui.display.hd;
+      saveDisplay();draw();
+      document.querySelector("[data-act=toggle-hd]")?.focus({preventScroll:true});
+      return;
+    }
+    if (act==="holdings" && state) {
+      ui.modal="holdings";draw();
+      document.querySelector(".territory-sheet [data-act=close-modal]")?.focus();
+      return;
+    }
+    if (act==="locate-holding" && state) {
+      const t=state.territories[node.dataset.id];
+      if(!t || t.ownerId!==state.activeCountryId) return;
+      ui.modal=null;ui.mapMenu=false;ui.inspectOpen=false;
+      ui.selectedId=t.id;ui.destId="";ui.pick={};ui.highlightType="";
+      ui.frameOnDraw=t.id;
+      if(renderApi.commandReport(state,ui).own) ui.tablePanel="board";
+      draw();
+      const panel=document.querySelector(".board-scroll");
+      const place=panel?.querySelector(".selected-place");
+      if(place) panel.scrollTop+=place.getBoundingClientRect().top-panel.getBoundingClientRect().top-10;
+      return;
+    }
     if (act==="skip-replay" && ui.replay) { endReplay();return; }
     if (act==="landscape") {ui.hideTerrain=!ui.hideTerrain;draw();return;}
     if (act==="fold-battle") { ui.battleMini=!ui.battleMini;draw();return; }
@@ -1794,7 +1827,7 @@
     if (act === "table-panel") {
       ui.tablePanel = node.dataset.panel;
       document.querySelector(".stage").dataset.view = ui.tablePanel;
-      document.querySelectorAll(".table-tabs button").forEach(function (button) {
+      document.querySelectorAll(".table-tabs [data-panel]").forEach(function (button) {
         button.setAttribute("aria-pressed", String(button === node));
       });
       applyMapView();
@@ -2437,6 +2470,7 @@
     try {
       const raw = JSON.parse(localStorage.getItem(DISPLAY_KEY) || "null");
       if (!raw || typeof raw !== "object") return;
+      ui.display.hd = raw.hd===true;
       ui.display.touch = raw.touch===true;
       ui.display.palette = raw.palette ? renderApi.paletteId(raw) : "rustic";
       ui.display.colours = Object.fromEntries(Object.entries(raw.colours||{}).filter(([k,v])=>/^\d{4}\/[a-z0-9-]+$/i.test(k) && /^#[0-9a-f]{6}$/i.test(v)));

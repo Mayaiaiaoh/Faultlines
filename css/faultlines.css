@@ -1661,7 +1661,7 @@ body[data-palette^=rustic] {--sea-paper:#e6d1a6;--sea-rim:#ac895b;--bg:#241910;-
 body[data-palette^=rustic] #app :is(.shell,.setup) {--faint:#d9c6aa;--muted:#d9c6aa;--line:#ceac7752;background:var(--deep)}
 body[data-palette^=rustic] #app :is(.setup-bar,.topbar,.turn-status,.dispatch-head,.briefing) {background:linear-gradient(115deg,var(--panel),var(--deep))}
 body[data-palette^=rustic] #app :is(.side,.turn-bar,.card,.modal,.atlas-tools,.map-menu,.unit-order .qty-sign,.turn-track,.economy-figures span,.force-row,#research .buy-cell,.table-tabs,.turn-actions,.dispatch,.attack-panel,.inspect-hud,.map-legend,.atlas-readout,.zoom-bar,.map-status,.seat-card,.standings,.pact-panel,.more-table,.touch-order,.token-piece.sea) {background:var(--wood,#35261b);border-color:#b8935e66}
-body[data-palette^=rustic] #app :is(input:not([type=color]),select,option,textarea,.piece-underlay b,#piece-tags span,#piece-handles .piece-ring b) {background:#221810;color:#fff0d5;border-color:#98734b}
+body[data-palette^=rustic] #app :is(input:not([type=color]),select,option,textarea,.piece-underlay b,#piece-tags span,#piece-handles .piece-ring b) {background:var(--field-bg,#221810);color:var(--field-text,#fff0d5);border-color:var(--field-line,#98734b)}
 body[data-palette^=rustic] #app :is(button[aria-pressed=true],.choice.on,.btn.full-auto,.era-card.on) {background:var(--panel);color:#ffe5b2;border-color:#d3ab68}
 body[data-palette^=rustic] #app :is(.faint,.lede,.brand p,.setup p,.hud-idle) {color:#ddcbae}
 body[data-palette^=rustic] #app :focus-visible {outline-color:#ffca74}
@@ -1877,3 +1877,121 @@ body[data-palette=treasure] #tide path {stroke:#80582b}
  .shell .stage[data-view=map]:not([data-fighting]) .map-status {display:flex;top:56px;left:50%;transform:translateX(-50%);width:max-content;max-width:96%;justify-content:center;pointer-events:none}
  .shell .stage[data-view=map] .zoom-bar {right:50%;transform:translateX(50%);width:max-content}
 }
+
+/* V83 · National command and relief map */
+.shell .table-tabs .hd-toggle {font-weight:850;letter-spacing:.06em;border:1px solid var(--line);padding-inline:9px}
+.shell .table-tabs .hd-toggle[aria-pressed=true] {outline:1px solid var(--edge,#dfc992);outline-offset:-2px}
+.shell .atlas-tools .holdings-open {color:var(--edge,#efdaa1);border:1px solid var(--line);background:#ffffff09;white-space:nowrap}
+.holdings-open b {padding:1px 5px;border-radius:8px;color:#181c21;background:var(--edge,#efdaa1)}
+.command-list {margin:0 0 10px}
+.holding-head {display:flex;justify-content:space-between;align-items:baseline;gap:6px;margin-bottom:7px;font-weight:700}
+.holding-head small,.holding small,.command-list p {color:var(--muted,#dfd9ce);font-size:11px;font-weight:450}
+.command-list p {margin:7px 0;line-height:1.4}
+.holding-list {display:grid;gap:4px}
+.command-list .holding-list {max-height:clamp(108px,23dvh,235px);overflow:auto;scrollbar-width:thin}
+.holding {display:flex;gap:9px;align-items:center;text-align:left;border-radius:6px;padding:6px 8px;min-height:44px;width:100%;background:#ffffff07;border:1px solid #ffffff22;color:#fff9eb;font:inherit}
+.holding strong,.holding small {display:block;line-height:1.35}
+.holding strong {font-size:13px}
+.holding b {display:grid;place-items:center;flex:none;width:22px;height:22px;border:1px solid #dbe3df;border-radius:50%;background:#182329;color:white;font-size:12px}
+.holding[aria-pressed=true] b {background:white;color:#182329}
+.holding-flags {margin-left:auto;display:grid;gap:2px;font-size:10px;color:var(--edge,#f0d497)}
+.holding-flags em {color:#ffc1a8;font-style:normal;font-weight:700}
+#app .holding:is(:hover,[aria-pressed=true]) {border-color:#fffdf4;background:color-mix(in srgb,var(--panel,#273942) 80%,#fff 10%);color:white}
+.holding[data-ready=true] small {color:#bcebd6}
+.territory-sheet {max-width:465px;overflow:auto}
+.territory-sheet h2 {font-size:21px}
+.territory-sheet .holding-head {margin-top:12px}
+.territory-sheet .ink-head {background:var(--deep,#1b2827)}
+.selected-place {border-left:3px solid #fffdf3;padding:5px 9px;background:#0002}
+.selected-place>span {font-size:11px;color:var(--muted)}
+.selected-place>strong {display:block;font-size:14px;color:#fff9ea}
+.local-build {display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.local-build .btn {font-size:12px;padding:6px 9px}
+:is(#world-map,#world-body) .territory.commanded:not(.legal-attack,.legal-move,.selected,.front-target,.involved,.type-source,.type-place,.drag-place) :is(path,ellipse) {stroke:#213139;stroke-width:1.4}
+:is(#world-map,#world-body) .territory.involved:not(.selected,.front-target) :is(path,ellipse) {stroke:#57253b;stroke-width:2.5;stroke-dasharray:5 3}
+:is(#world-map,#world-body) .territory.selected :is(path,ellipse) {stroke:#121b22;stroke-width:3}
+.selection-ink {fill:none;stroke-linejoin:round;stroke-linecap:round}
+.selection-ink .outer {stroke:#111923;stroke-width:4.4}
+.selection-ink .inner {stroke:#fffefa;stroke-width:2.15}
+.command-pin {font:bold 10px system-ui;fill:#fff}
+.command-pin path {stroke:#15232d;stroke-width:1.5;fill:none}
+.command-pin circle {stroke:#fff;stroke-width:1.4;fill:#16222d}
+.command-pin.picked circle {fill:white;stroke:#132330;stroke-width:2.5}
+.command-pin.picked text {fill:#14202c}
+.coastal-shelf {display:none}
+.sea-surface {pointer-events:none;position:absolute;inset:0;width:100%;height:100%;background:#104459}
+body[data-hd=on] #map-slot {background:#155067!important}
+body[data-hd=on] #world-map {position:relative;display:block}
+body[data-hd=on] #app #world-map .ocean-fill {fill:transparent}
+body[data-hd=on] #world-camera>rect:not(.ocean-fill),body[data-hd=on] #map-slot:after {display:none}
+body[data-hd=on] .coastal-shelf {display:block}
+.coastal-shelf .rock {transform:translateY(var(--lift));filter:brightness(.39) saturate(.65)}
+.coastal-shelf .rim {transform:translateY(calc(var(--lift)*.55));filter:brightness(.68) saturate(.68)}
+:is(#world-map,#world-body,#network)[data-hd=on] .ocean-label {fill:#e4faffce;font:italic 12px Georgia;letter-spacing:.18em}
+:is(#world-map,#world-body,#network)[data-hd=on] .sea-lane:not(.disrupted,.escorted) {stroke:#d4f5f5bf}
+:is(#world-map,#world-body,#network)[data-hd=on] .graticule {stroke:#eefaff22}
+:is(#world-map,#world-body)[data-hd=on][data-layer=political] .territory.quiet {opacity:1}
+@media(max-width:1510px){.shell .top-actions.utility .colour-chips,.shell .topbar .brand-copy {display:none}.shell .topbar .brand {min-width:0}}
+@media(max-width:700px){
+ .shell .stage .atlas-tools .holdings-open {position:sticky;left:0;z-index:1;background:var(--deep,#192826)}
+ .shell .table-tabs .hd-toggle {padding-inline:5px;flex:0 0 38px}
+ .command-list .holding-list {max-height:none}
+ .shell .table-tabs button {padding-inline:3px}
+}
+body[data-palette]:not([data-palette=classic],[data-palette=signal]) #app .shell :is(.btn-quiet,.btn:not(.primary,.danger,.on),.zoom-bar .btn) {
+ background:linear-gradient(170deg,color-mix(in srgb,var(--panel) 89%,white),var(--deep));
+ color:#f8f4eb;border-color:color-mix(in srgb,var(--edge) 42%,transparent);box-shadow:0 1px 2px #0003
+}
+body[data-palette]:not([data-palette=classic],[data-palette=signal]) #app .shell :is(.btn-quiet,.btn):hover:not(:disabled){border-color:var(--edge);filter:brightness(1.13)}
+body[data-palette]:not([data-palette=classic]) #app .shell :is(.turn-status,.dispatch-head,.topbar) {background:linear-gradient(114deg,var(--panel),var(--deep) 84%)}
+body[data-palette]:not([data-palette=classic]) #app .shell :is(.atlas-tools,.table-tabs) button[aria-pressed=true] {background:var(--panel);color:var(--edge)}
+body[data-palette]:not([data-palette=classic]) #app .shell :is(.turn-who,.turn-status p,.selected-place span,.holding small,.command-list p) {color:color-mix(in srgb,var(--edge) 30%,#dadadc)}
+body[data-palette]:not([data-palette=classic]) #app .shell .holding[data-ready=true] small {color:#baebd4}
+@container(max-width:800px){.atlas-tools{overflow:auto;scrollbar-width:thin}.atlas-tools select{flex:1 0 100px}.atlas-tools button {padding-inline:6px;white-space:nowrap}}
+
+/* Rustic atlas — graphite instrument panels and a warm linen chart. */
+body[data-palette=rustic] {
+ --field-bg:#111816;--field-text:#f3f4ee;--field-line:#c8dacf47;
+ --deep:#101615;--wood:#1b2321;--panel:#2c3834;--edge:#e4c289;--shelf:#c8bea3;
+ --bg:var(--deep);--card:var(--wood);--muted:#c0c9c2;--ink:#f6f3ea;
+ --sea-paper:#eee8d5;--sea-rim:#c5baa0;
+ --water:radial-gradient(ellipse at 46% 40%,#f7f2e2,#e6dec8 68%,#c9bea2);
+ background:var(--deep)
+}
+body[data-palette=rustic] #app :is(.shell,.setup) {
+ --faint:#b4c0b9;--muted:#c5cec8;--line:#d9e6db26;color:var(--ink)
+}
+body[data-palette=rustic] #app .setup {
+ background:radial-gradient(ellipse at 16% 0%,#253630,transparent 62%),var(--deep)
+}
+body[data-palette=rustic] #app :is(.shell,.setup,.modal) :is(.card,.seat-card,.side,.dispatch,.table-tabs,.atlas-tools,.turn-bar,.turn-track,.turn-actions,.force-row,.standings,.era-card:not(.on)) {
+ border-color:#cdded127;background:#19211f;color:var(--ink)
+}
+body[data-palette=rustic] #app .setup :is(.setup-bar,.briefing) {background:transparent;border-color:#e2c69247}
+body[data-palette=rustic] #app :is(.shell,.setup,.modal) :is(input:not([type=color]),select,option,textarea) {
+ background:#111816;border-color:#c8dacf47;color:#f3f4ee
+}
+body[data-palette=rustic] #app :is(.shell,.setup,.modal) :is(.btn,.choice,.era-card,.holding) {
+ text-shadow:none;box-shadow:none;border-radius:6px
+}
+body[data-palette=rustic] #app :is(.shell,.setup,.modal) :is(.choice.on,.era-card.on,.holding[aria-pressed=true],.table-tabs button[aria-pressed=true],.atlas-tools button[aria-pressed=true]) {
+ background:#34433d;color:#fff5de;border-color:var(--edge);box-shadow:inset 0 -2px var(--edge)
+}
+body[data-palette=rustic] #app :is(.shell,.setup,.modal) :is(.lede,.brand p,.faint,p) {color:#c3cdc6}
+body[data-palette=rustic] #app .shell :is(.map-legend:has(.ring-selected),.zoom-bar,.atlas-readout,.inspect-hud,.map-status) {
+ background:#131d1bf5!important;border-color:#c5cebf55;box-shadow:0 3px 12px #0003
+}
+body[data-palette=rustic] #app .shell :is(#piece-tags span,#piece-handles .piece-ring b,.piece-underlay b) {
+ background:#15201ef5;color:#fffdf5;border-color:#fffae099
+}
+body[data-palette=rustic] #app #map-slot:after {opacity:.38;box-shadow:inset 0 0 30px #4c443942}
+body[data-palette=rustic] #piece-layer {filter:drop-shadow(0 2px 2px #141f1c55)}
+body[data-palette=rustic] :is(.board-scroll,.side,.dispatch-log) {scrollbar-color:#758780 #141c19}
+body[data-palette=rustic] .map-frame:after {box-shadow:inset 0 0 16px #17292222}
+.sea-surface {mask-image:radial-gradient(ellipse at 36% 24%,black 10%,#0008 96%)}
+.command-list .holding-list:not(:has(:nth-child(5))) {max-height:none}
+body[data-palette=rustic] #app .shell .ring-support {--ring:#8be2c0;background:transparent}
+body[data-palette=rustic] #app .shell .ring-selected {--ring:#fff}
+.turn-relief .base {filter:brightness(.44) saturate(.8)}
+.turn-relief .side {transform:translateY(calc(var(--lift) * var(--rise) * -.52));filter:brightness(.68)}
+.turn-relief .face {transform:translateY(calc(var(--lift) * var(--rise) * -1));filter:brightness(1.12)}
